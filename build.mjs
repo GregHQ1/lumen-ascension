@@ -14,7 +14,9 @@ const res = await build({
   alias: { 'three/addons': path.join(root, 'node_modules/three/examples/jsm') },
 });
 const esc = s => s.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
-const js = esc(res.outputFiles[0].text), data = esc('window.__LUMEN_ASSETS__=' + JSON.stringify(assets) + ';');
+// La page de diagnostic est embarquée telle quelle : le jeu l'affiche à la demande quand WebGL 2 manque.
+const diag = fs.readFileSync(path.join(root, 'web/diag.html'), 'utf8');
+const js = esc(res.outputFiles[0].text), data = esc('window.__LUMEN_ASSETS__=' + JSON.stringify(assets) + ';window.__LUMEN_DIAG__=' + JSON.stringify(diag) + ';');
 let html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
 if (!html.includes('/*__ASSETS__*/') || !html.includes('/*__BUNDLE__*/')) throw new Error('repères absents du gabarit');
 html = html.replace('/*__ASSETS__*/', () => data).replace('/*__BUNDLE__*/', () => js);

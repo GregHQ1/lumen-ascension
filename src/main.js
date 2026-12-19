@@ -67,6 +67,14 @@ async function boot() {
     let gl1 = null; try { const c = document.createElement('canvas'); gl1 = c.getContext('webgl') || c.getContext('experimental-webgl'); } catch (_) { gl1 = null; }
     ui.bootError(gl1 ? 'Cet appareil ne gère que WebGL 1 et le jeu demande WebGL 2 : il ne peut pas s\u2019afficher ici. Il fonctionne sur un ordinateur ou un téléphone récent.'
       : 'Ce navigateur n\u2019active pas WebGL : le jeu ne peut pas s\u2019afficher. Sur un ordinateur, essayez Chrome, Edge, Firefox ou Safari à jour, avec l\u2019accélération matérielle.');
+    // Sous le message, un bouton ouvre la page de diagnostic embarquée dans ce fichier (web/diag.html) : ce que l'appareil sait afficher et à quelle vitesse.
+    // Elle remplace la page en place, sans autre adresse à ouvrir : certains navigateurs filtrés n'autorisent que celle du jeu.
+    const diag = window.__LUMEN_DIAG__;
+    if (diag) {
+      const b = document.createElement('button'); b.className = 'btn primary sm'; b.id = 'b-diag'; b.style.margin = '0'; b.textContent = 'Mesurer cet appareil';
+      b.addEventListener('click', () => { document.open(); document.write(diag); document.close(); });
+      $('boot').appendChild(b);
+    }
     return;
   }
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.setClearColor(0x1a1c3a, 1);

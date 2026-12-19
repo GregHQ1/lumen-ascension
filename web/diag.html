@@ -26,7 +26,7 @@ a{color:#ffc266}
 <table id="t"></table>
 <div id="ua"></div>
 <div id="slot"></div>
-<p style="font-size:13px"><a href="./">Retour au jeu</a></p>
+<p style="font-size:13px"><a href="./" id="back">Retour au jeu</a></p>
 <script>
 // Page de diagnostic : dit ce que le navigateur de l'appareil sait faire et à quelle vitesse.
 // Écrite en JavaScript ancien (ES5) et en WebGL 1 brut pour s'ouvrir sur les navigateurs que le jeu refuse.
@@ -188,6 +188,8 @@ a{color:#ffc266}
       set(row, label + 'mesure…'); raf(tick);
     } catch (e) { set(row, label + 'échec (' + (e && e.message ? e.message : e) + ')'); next(); }
   }
+  // Affichée depuis le jeu (même adresse que lui), la page se quitte en rechargeant ; ouverte seule, le lien mène au jeu.
+  document.getElementById('back').onclick = function () { if (!/diag\.html$/.test(location.pathname)) { location.reload(); return false; } return true; };
   function done() { var e = document.getElementById('v'); e.innerHTML = e.innerHTML + ' — mesures terminées'; }
   bench2d(function () { if (has1 && raf) bench3d(60, i3a, function () { bench3d(150, i3b, done); }); else done(); });
 })();
