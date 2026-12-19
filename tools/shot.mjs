@@ -1,0 +1,10 @@
+import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
+const [,, url, out, w='1600', h='1000', wait='done'] = process.argv;
+const b = await chromium.launch({ executablePath:'/usr/bin/google-chrome', args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--no-sandbox'] });
+const p = await b.newPage({ viewport:{ width:+w, height:+h } });
+p.on('console', m => { if (m.type()==='error'||m.type()==='warning') console.log('[console]', m.type(), m.text().slice(0,300)); });
+p.on('pageerror', e => console.log('[pageerror]', e.message));
+await p.goto(url);
+await p.waitForFunction(t => document.title===t, wait, { timeout: 60000 });
+await p.screenshot({ path: out, type:'jpeg', quality:85 });
+await b.close();

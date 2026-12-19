@@ -1,0 +1,44 @@
+# LUMEN — Ascension
+
+Jeu 3D à la première personne, jouable dans le navigateur. On récolte des éclats de lumière sur des îles flottantes, on les vend à la Balise, on achète de meilleurs outils et de quoi sauter plus loin, puis on monte rallumer le Phare.
+
+**Jouer : https://greghq1.github.io/lumen-ascension/**
+
+## Commandes
+
+| | Ordinateur | Téléphone (à l'horizontale) |
+|---|---|---|
+| Se déplacer | ZQSD (ou WASD), Maj pour courir | manette sous le pouce gauche, à fond pour courir |
+| Regarder | souris | glisser le pouce droit |
+| Sauter | Espace | bouton Saut |
+| Récolter | clic gauche maintenu | bouton Récolter maintenu (il sert aussi à viser) |
+| Vendre, acheter, lire | E | toucher l'invite à l'écran |
+| Ruée (une fois achetée) | F ou clic droit | bouton Ruée |
+| Pause, options | Échap | bouton en haut à droite |
+
+La partie s'enregistre seule dans le navigateur (JSON, `localStorage`). Le menu Sauvegarde permet de copier ce JSON ou d'en charger un.
+
+Sur iPhone, Safari n'offre pas le plein écran aux pages web : « Partager », puis « Sur l'écran d'accueil » lance le jeu sans les barres du navigateur.
+
+## Contenu du dépôt
+
+- `docs/` : la version en ligne, servie par GitHub Pages (un seul `index.html` autonome, le manifeste et les icônes).
+- `src/` : le code du jeu (three.js, sans framework).
+- `assets/` : modèles, sons et texture déjà préparés (CC0, voir `CREDITS.md`).
+- `web/` : manifeste et icônes copiés dans `docs/` à la construction.
+- `tools/` : préparation des modèles, icônes, essais automatisés.
+
+## Reconstruire
+
+```
+npm install
+node build.mjs
+```
+
+`build.mjs` écrit `dist/index.html` (fichier autonome, à ouvrir directement) et `docs/` (version en ligne). Pour publier une modification : reconstruire, puis valider `docs/`.
+
+Les essais de `tools/t1.mjs` pilotent Chrome avec Playwright ; les chemins vers Chrome et Playwright en tête du fichier sont ceux de la machine où ils ont été écrits.
+
+## Crédits
+
+Modèles et sons : Quaternius et Kenney (CC0). Moteur : three.js (MIT). Détail dans `CREDITS.md`.

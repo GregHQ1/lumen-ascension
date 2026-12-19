@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!--HEAD-->
+<title>LUMEN — Ascension</title>
+<meta name="claude:search" content="LUMEN — Ascension est un jeu 3D à la première personne jouable dans le navigateur. On récolte des éclats de lumière sur des îles flottantes, on les vend à une balise, puis on achète de meilleurs outils et des sauts pour grimper jusqu'au phare. Style low-poly au coucher du soleil, jeu de plateforme incrémental, sauvegarde automatique.">
+<style>
+:root{--cy:#7fe9ff;--go:#ffc266;--ink:#0b1020;--glass:rgba(13,17,34,.74);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--line:rgba(255,255,255,.14);--txt:#eef3ff;--dim:#a9b4d0}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b1020;color:var(--txt);font-family:"Avenir Next","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation;overscroll-behavior:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
+.layer{position:fixed;inset:0;pointer-events:none}
+.hidden{display:none!important}
+kbd{display:inline-block;min-width:1.7em;padding:.12em .45em;border:1px solid rgba(255,255,255,.45);border-bottom-width:2px;border-radius:5px;font:600 .82em/1.3 inherit;text-align:center;background:rgba(255,255,255,.08);margin-right:.35em}
+/* Chargement */
+#boot{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:radial-gradient(ellipse at 50% 60%,#2a2558,#0b1020 70%);pointer-events:auto;z-index:50;transition:opacity .6s}
+#boot h1{font-weight:200;letter-spacing:.55em;font-size:42px;margin:0;padding-left:.55em}
+#boot h1 b{font-weight:700}
+#bootbar{width:240px;height:2px;background:rgba(255,255,255,.15)}#bootbar i{display:block;height:100%;width:0;background:var(--cy);box-shadow:0 0 12px var(--cy);transition:width .15s}
+#booterr{color:#ffb4a8;max-width:520px;text-align:center;font-size:14px;line-height:1.5}
+/* Habillage image */
+#vignette{background:radial-gradient(ellipse at center,transparent 52%,rgba(10,6,30,.5) 100%)}
+#flash,#fade{opacity:0;background:#fff}#fade{background:#f4ecff;transition:opacity .45s}
+#flash{transition:opacity .5s ease-out}
+.bar{pointer-events:none;position:fixed;left:0;right:0;height:0;background:#05060d;transition:height .7s cubic-bezier(.2,.8,.2,1);z-index:6}#lbt{top:0}#lbb{bottom:0}
+body.cine .bar{height:9vh}body.cine #hud .fadeable{opacity:0}
+/* HUD */
+#hud .fadeable{transition:opacity .5s}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 10px 30px rgba(0,0,0,.25)}
+#tl{position:absolute;left:calc(22px + var(--sl));top:calc(20px + var(--st));padding:12px 16px 13px;min-width:210px}
+#flux{font-size:30px;font-weight:700;letter-spacing:.02em;display:flex;align-items:baseline;gap:8px;transform-origin:left center}
+#flux i{font-style:normal;color:var(--cy);font-size:22px;text-shadow:0 0 14px var(--cy)}
+#bagrow{margin-top:8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between}
+#bagrow b{color:var(--txt);font-weight:600}
+#bagbar{height:6px;border-radius:3px;background:rgba(255,255,255,.12);margin-top:6px;overflow:hidden}
+#bagbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4fdcff,#b7f4ff);border-radius:3px;transition:width .18s}
+#tl.full #bagbar i{background:linear-gradient(90deg,#ff9a5c,#ffd08a)}#tl.full #bagrow b{color:#ffd08a}
+.bump{animation:bump .22s}@keyframes bump{40%{transform:scale(1.16)}}
+#tc{position:absolute;left:50%;top:calc(20px + var(--st));transform:translateX(-50%);padding:9px 16px 11px;width:min(360px,34vw);text-align:center}
+#tc small{display:block;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim)}
+#lvlbar{height:4px;border-radius:2px;background:rgba(255,255,255,.12);margin-top:7px;overflow:hidden}#lvlbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7fe9ff,#fff);box-shadow:0 0 10px var(--cy);transition:width .3s}
+#lvltxt{font-size:12px;margin-top:6px;color:var(--txt)}
+#tr{position:absolute;right:calc(22px + var(--sr));top:calc(20px + var(--st));padding:11px 16px;text-align:right;min-width:170px}
+#alt{font-size:26px;font-weight:700}#alt span{font-size:13px;font-weight:500;color:var(--dim);margin-left:4px}
+#best{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);margin-top:2px}
+#objective{position:absolute;right:calc(22px + var(--sr));top:calc(104px + var(--st));max-width:330px;text-align:right;font-size:14px;line-height:1.35;text-shadow:0 1px 8px rgba(0,0,0,.7)}
+#objective:before{content:"OBJECTIF";display:block;font-size:10px;letter-spacing:.28em;color:var(--go);margin-bottom:3px}
+#cross{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px}
+#cross .dot{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#fff;box-shadow:0 0 6px rgba(0,0,0,.8)}
+#cross svg{position:absolute;inset:0;transform:rotate(-90deg);opacity:0;transition:opacity .15s}#cross.on svg{opacity:1}
+#cross circle{fill:none;stroke-width:3}#cross .bg{stroke:rgba(255,255,255,.18)}#cross .fg{stroke:var(--cy);stroke-linecap:round;transition:stroke-dashoffset .12s;filter:drop-shadow(0 0 4px var(--cy))}
+#cross.locked .fg{stroke:#ff8f7a;filter:none}
+#cross .mark{position:absolute;inset:14px;opacity:0;border-radius:50%;border:2px solid #fff}
+#cross .mark.hit{animation:mk .18s}#cross .mark.break{animation:mk2 .35s;border-color:var(--go)}#cross .mark.deny{animation:mk .2s;border-color:#ff8f7a}
+@keyframes mk{0%{opacity:1;transform:scale(.6)}100%{opacity:0;transform:scale(1.5)}}@keyframes mk2{0%{opacity:1;transform:scale(.5)}100%{opacity:0;transform:scale(2.6)}}
+#tname{position:absolute;left:50%;top:calc(50% + 44px);transform:translateX(-50%);font-size:12px;letter-spacing:.16em;text-transform:uppercase;text-shadow:0 1px 8px rgba(0,0,0,.8);white-space:nowrap;opacity:0;transition:opacity .15s}
+#tname.on{opacity:1}#tname em{font-style:normal;color:#ffb4a8}
+#prompt{position:absolute;left:50%;bottom:17vh;transform:translateX(-50%);padding:10px 18px;font-size:16px;white-space:nowrap;opacity:0;transition:opacity .15s}
+#prompt.on{opacity:1}#prompt b{color:var(--cy)}#prompt b.no{color:#ff8f7a}
+#sub{pointer-events:none;position:absolute;left:50%;bottom:6.5vh;transform:translateX(-50%);max-width:min(760px,84vw);text-align:center;font-size:18px;line-height:1.45;text-shadow:0 2px 10px rgba(0,0,0,.9),0 0 2px #000;opacity:0;transition:opacity .35s;z-index:7}
+#sub.on{opacity:1}#sub small{display:block;font-size:11px;letter-spacing:.3em;color:var(--cy);margin-bottom:4px}#sub.lumen small{color:var(--go)}
+#toasts{position:absolute;left:calc(22px + var(--sl));top:calc(128px + var(--st));display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.toast{padding:8px 14px;font-size:14px;border-left:3px solid var(--cy);animation:tin .25s,tout .4s 2.6s forwards}
+.toast.gold{border-left-color:var(--go)}.toast.warn{border-left-color:#ff8f7a}
+@keyframes tin{from{opacity:0;transform:translateX(-14px)}}@keyframes tout{to{opacity:0;transform:translateX(-10px)}}
+#chapter{pointer-events:none;position:absolute;left:0;right:0;top:24vh;text-align:center;opacity:0;transition:opacity 1s;z-index:7;text-shadow:0 2px 24px rgba(0,0,0,.6)}
+#chapter.on{opacity:1}#chapter small{display:block;font-size:14px;letter-spacing:.6em;color:var(--cy);padding-left:.6em}
+#chapter h2{margin:10px 0 8px;font-size:clamp(34px,5.4vw,72px);font-weight:200;letter-spacing:.32em;padding-left:.32em}
+#chapter p{margin:0;font-size:16px;color:var(--dim);letter-spacing:.06em}
+#hint{position:absolute;left:22px;bottom:20px;font-size:12.5px;line-height:1.9;color:var(--dim);text-shadow:0 1px 6px rgba(0,0,0,.8);transition:opacity 1.2s}
+#savemark{position:absolute;right:22px;bottom:20px;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim);opacity:0;transition:opacity .4s}#savemark.on{opacity:1}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.plabel{position:absolute;left:0;top:0;transform-origin:50% 100%;padding:7px 12px 8px;text-align:center;white-space:nowrap;font-size:13px;will-change:transform}.plabel.off{display:none}
+.plabel b{display:block;font-size:15px;letter-spacing:.04em}.plabel .d{display:none;color:var(--dim);font-size:12px;margin-top:2px;white-space:normal;width:230px}
+.plabel.near .d{display:block}.plabel .p{display:block;margin-top:3px;font-weight:700;color:var(--cy)}.plabel.no .p{color:#ff8f7a}.plabel.own .p{color:var(--dim);font-weight:500;letter-spacing:.14em;font-size:11px}
+.plabel.lock{opacity:.7}.plabel.deny{animation:deny .3s}@keyframes deny{25%{margin-left:-7px}75%{margin-left:7px}}
+/* Menus */
+.screen{position:fixed;inset:0;display:none;z-index:20}.screen.on{display:flex}
+#title{align-items:center;overflow:auto;touch-action:pan-y;background:linear-gradient(90deg,rgba(8,8,28,.82) 0,rgba(8,8,28,.45) 34%,transparent 62%)}
+#title .col{margin-left:8vw;width:min(430px,84vw)}
+.logo{font-size:clamp(52px,8vw,104px);font-weight:200;letter-spacing:.32em;margin:0;line-height:1;color:#fff;text-shadow:0 0 40px rgba(127,233,255,.45)}
+.logo b{font-weight:700;color:#bff3ff}
+.tag{letter-spacing:.62em;text-transform:uppercase;font-size:14px;color:var(--cy);margin:14px 0 34px;padding-left:.2em}
+.pitch{color:var(--dim);line-height:1.6;font-size:15px;margin:0 0 28px;max-width:400px}
+.btn{display:block;width:100%;text-align:left;font:inherit;font-size:17px;letter-spacing:.08em;color:var(--txt);padding:13px 18px;margin:0 0 10px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));cursor:pointer;position:relative;overflow:hidden;transition:transform .12s,border-color .12s,background .12s}
+.btn:hover,.btn:focus-visible{border-color:var(--cy);transform:translateX(5px);background:linear-gradient(180deg,rgba(127,233,255,.2),rgba(127,233,255,.06));outline:none}
+.btn.primary{border-color:rgba(127,233,255,.6);box-shadow:0 0 24px rgba(127,233,255,.18)}
+.btn small{float:right;color:var(--dim);font-size:12px;letter-spacing:.05em;margin-top:3px}
+.btn.sm{display:inline-block;width:auto;font-size:14px;padding:9px 14px;margin:0 8px 8px 0}
+.credits{margin-top:22px;font-size:12px;color:var(--dim);line-height:1.6}
+.panelwrap{align-items:center;justify-content:center;background:rgba(6,7,20,.5);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.panel{width:min(560px,92vw);max-height:90vh;overflow:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;padding:26px 28px 22px;pointer-events:auto}
+.panel h2{margin:0 0 18px;font-weight:300;letter-spacing:.3em;font-size:22px;text-transform:uppercase}
+.row{display:grid;grid-template-columns:150px 1fr 62px;align-items:center;gap:12px;margin:0 0 13px;font-size:14px}
+.row label{color:var(--dim);letter-spacing:.06em}.row output{text-align:right;font-variant-numeric:tabular-nums}
+.row input[type=range]{width:100%;accent-color:#7fe9ff;height:22px}
+.row select,.row .tog{font:inherit;font-size:14px;color:var(--txt);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;grid-column:2/4}
+.row select option{color:#111}
+.row .tog.on{border-color:var(--cy);color:var(--cy)}
+.sep{height:1px;background:var(--line);margin:16px 0}
+.note{font-size:12.5px;color:var(--dim);line-height:1.5;margin:-4px 0 12px}
+#savebox{width:100%;height:120px;font:12px/1.4 ui-monospace,Menlo,monospace;color:#cfe;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical;user-select:text;-webkit-user-select:text}
+#term .panel{border-color:rgba(127,233,255,.4)}#term h2{font-size:14px;color:var(--cy);letter-spacing:.24em}#term p{font-size:16px;line-height:1.65;margin:0 0 18px}
+#ending .panel{text-align:center}#ending p{color:var(--dim);line-height:1.6}#ending .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}
+#ending .stats div{padding:12px;border:1px solid var(--line);border-radius:10px}#ending .stats b{display:block;font-size:24px;color:#fff}
+@media (max-height:620px){#objective{display:none}}
+/* Commandes tactiles */
+#touch{position:fixed;inset:0;z-index:9;display:none;touch-action:none}
+body.touch.playing #touch{display:block}
+#joy{position:absolute;left:calc(36px + var(--sl));bottom:calc(30px + var(--sb));width:124px;height:124px;border-radius:50%;border:2px solid rgba(255,255,255,.26);background:rgba(13,17,34,.24);pointer-events:none;opacity:.6;transition:opacity .2s}
+#joy.on{opacity:1}
+#joy i{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;background:rgba(255,255,255,.3);border:2px solid rgba(255,255,255,.6)}
+#joy small{position:absolute;left:0;right:0;top:-22px;text-align:center;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);text-shadow:0 1px 6px rgba(0,0,0,.8)}
+#joy.on small{display:none}
+.tb{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:50%;border:2px solid rgba(255,255,255,.4);background:rgba(13,17,34,.42);color:#fff;font-size:10px;letter-spacing:.1em;text-transform:uppercase;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+.tb svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.tb.on{background:rgba(127,233,255,.34);border-color:var(--cy)}
+#t-jump{right:calc(24px + var(--sr));bottom:calc(24px + var(--sb));width:88px;height:88px}
+#t-fire{right:calc(28px + var(--sr));bottom:calc(126px + var(--sb));width:82px;height:82px}
+#t-dash{right:calc(126px + var(--sr));bottom:calc(36px + var(--sb));width:64px;height:64px;display:none}
+body.can-dash #t-dash{display:flex}
+#t-pause{right:calc(16px + var(--sr));top:calc(12px + var(--st));width:44px;height:44px;border-radius:12px}
+#t-pause svg{width:20px;height:20px}
+#t-look{position:absolute;right:calc(136px + var(--sr));top:55%;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);text-shadow:0 1px 6px rgba(0,0,0,.8);pointer-events:none;transition:opacity .6s}
+#t-look.off{opacity:0}
+body.touch #hint{display:none}
+body.touch #tr{right:calc(72px + var(--sr))}body.touch #objective{right:calc(72px + var(--sr))}
+body.touch #prompt kbd{display:none}
+body.touch #prompt.on{border-color:var(--cy);box-shadow:0 0 18px rgba(127,233,255,.35)}
+body.touch #prompt.on:after{content:"Toucher";display:block;font-size:9.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--cy);text-align:center;margin-top:3px}
+body.touch #sub{max-width:min(520px,52vw)}
+body.touch #b-resume small{display:none}
+body.touch #savemark{bottom:auto;top:calc(66px + var(--st));right:calc(72px + var(--sr))}
+body.touch .row input[type=range]{height:30px}
+#rotate{display:none;position:fixed;inset:0;z-index:60;background:#0b1020;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:30px;font-size:17px;line-height:1.5}
+#rotate svg{width:74px;height:74px;fill:none;stroke:var(--cy);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media (orientation:portrait){body.touch #rotate{display:flex}}
+@media (max-height:520px){
+#tl{top:calc(10px + var(--st));padding:8px 12px 9px;min-width:150px}#flux{font-size:22px}#flux i{font-size:17px}#bagrow{margin-top:4px;font-size:10.5px}
+#tc{top:calc(10px + var(--st));padding:6px 12px 8px;width:min(270px,30vw)}#tc small{font-size:9.5px}#lvltxt{font-size:11px;margin-top:4px}
+#tr{top:calc(10px + var(--st));padding:7px 12px;min-width:104px}#alt{font-size:20px}#best{font-size:9.5px}
+#toasts{top:calc(86px + var(--st))}.toast{font-size:12.5px;padding:6px 10px}
+#sub{font-size:14.5px;bottom:4vh}#chapter{top:17vh}#chapter h2{font-size:clamp(26px,5vw,44px);margin:6px 0}#chapter p{font-size:13px}
+#prompt{font-size:14px;padding:8px 14px;bottom:30vh}.plabel{font-size:12px}
+.logo{font-size:clamp(34px,7vw,60px)}.tag{margin:8px 0 14px;font-size:11px}.pitch{display:none}.btn{font-size:15px;padding:9px 14px;margin-bottom:7px}.credits{margin-top:8px;font-size:10.5px}
+.panel{padding:16px 18px 14px;max-height:94vh}.panel h2{margin-bottom:10px;font-size:17px}.row{margin-bottom:8px;grid-template-columns:130px 1fr 54px}
+}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div class="layer" id="vignette"></div>
+<div class="layer" id="labels"></div>
+<div class="layer hidden" id="hud">
+  <div class="card fadeable" id="tl"><div id="flux"><i>◈</i><span id="fluxn">0</span></div><div id="bagrow"><span>Sac</span><b id="bagn">0 / 12</b></div><div id="bagbar"><i></i></div></div>
+  <div class="card fadeable" id="tc"><small id="lvlname">Balise éteinte</small><div id="lvlbar"><i></i></div><div id="lvltxt"></div></div>
+  <div class="card fadeable" id="tr"><div id="alt">0<span>m</span></div><div id="best">Record 0 m</div></div>
+  <div class="fadeable" id="objective"></div>
+  <div class="fadeable" id="cross"><svg viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="22"/><circle class="fg" cx="32" cy="32" r="22" stroke-dasharray="138.2" stroke-dashoffset="0"/></svg><div class="mark"></div><div class="dot"></div></div>
+  <div class="fadeable" id="tname"></div>
+  <div class="card fadeable" id="prompt"></div>
+  <div id="toasts" class="fadeable"></div>
+  <div class="fadeable" id="hint"></div>
+  <div id="savemark">● Sauvegardé</div>
+</div>
+<div id="touch">
+  <div id="joy"><small>Se déplacer</small><i></i></div>
+  <div id="t-look">Glisser pour regarder</div>
+  <div class="tb" id="t-fire" data-t="fire"><svg viewBox="0 0 24 24"><path d="M12 3l6 6-6 12-6-12z"/><path d="M6 9h12"/></svg>Récolter</div>
+  <div class="tb" id="t-jump" data-t="jump"><svg viewBox="0 0 24 24"><path d="M5 14l7-7 7 7"/><path d="M5 20l7-7 7 7"/></svg>Saut</div>
+  <div class="tb" id="t-dash" data-t="dash"><svg viewBox="0 0 24 24"><path d="M5 5l7 7-7 7"/><path d="M12 5l7 7-7 7"/></svg>Ruée</div>
+  <div class="tb" id="t-pause" data-t="pause"><svg viewBox="0 0 24 24"><path d="M8 5v14"/><path d="M16 5v14"/></svg></div>
+</div>
+<div id="sub"></div>
+<div id="chapter"><small></small><h2></h2><p></p></div>
+<div class="bar" id="lbt"></div><div class="bar" id="lbb"></div>
+<div class="layer" id="flash"></div><div class="layer" id="fade"></div>
+
+<div class="screen" id="title"><div class="col">
+  <h1 class="logo">LU<b>MEN</b></h1><div class="tag">Ascension</div>
+  <p class="pitch">La Balise des Veilleurs est éteinte depuis quatre cents ans. Récoltez la lumière, rendez-la, et montez jusqu'au Phare.</p>
+  <button class="btn primary hidden" id="b-continue">Continuer <small id="continue-info"></small></button>
+  <button class="btn" id="b-new">Nouvelle partie</button>
+  <button class="btn" id="b-opt">Options</button>
+  <div class="credits">Modèles et sons libres de droit (CC0) : Kenney, Quaternius. Moteur : three.js (MIT).<br>Clavier et souris, ou écran tactile. Sauvegarde automatique dans ce navigateur.</div>
+</div></div>
+
+<div class="screen panelwrap" id="pause"><div class="panel card">
+  <h2>Pause</h2>
+  <button class="btn primary" id="b-resume">Reprendre <small>Échap</small></button>
+  <button class="btn" id="b-popt">Options</button>
+  <button class="btn" id="b-save">Sauvegarde</button>
+  <button class="btn" id="b-quit">Retour au titre</button>
+</div></div>
+
+<div class="screen panelwrap" id="options"><div class="panel card">
+  <h2>Options</h2>
+  <div class="row"><label for="o-music">Musique</label><input type="range" id="o-music" min="0" max="100"><output></output></div>
+  <div class="row"><label for="o-sfx">Effets</label><input type="range" id="o-sfx" min="0" max="100"><output></output></div>
+  <div class="row"><label for="o-voice">Voix</label><input type="range" id="o-voice" min="0" max="100"><output></output></div>
+  <div class="sep"></div>
+  <div class="row"><label for="o-res">Résolution</label><select id="o-res"><option value="0.5">50 %</option><option value="0.67">67 %</option><option value="0.85">85 %</option><option value="1">100 % (native)</option></select></div>
+  <div class="row"><label>Plein écran</label><button class="tog" id="o-fs">Désactivé</button></div>
+  <div class="row"><label for="o-quality">Qualité</label><select id="o-quality"><option value="low">Basse</option><option value="medium">Moyenne</option><option value="high">Haute</option><option value="ultra">Ultra</option></select></div>
+  <div class="note" id="o-qnote"></div>
+  <div class="sep"></div>
+  <div class="row"><label for="o-sens">Sensibilité</label><input type="range" id="o-sens" min="20" max="300"><output></output></div>
+  <div class="row"><label for="o-fov">Champ de vision</label><input type="range" id="o-fov" min="60" max="110"><output></output></div>
+  <div class="row"><label for="o-shake">Secousses caméra</label><input type="range" id="o-shake" min="0" max="150"><output></output></div>
+  <div class="row"><label for="o-bob">Mouvement de marche</label><input type="range" id="o-bob" min="0" max="150"><output></output></div>
+  <div class="row"><label>Axe vertical</label><button class="tog" id="o-inv">Normal</button></div>
+  <div class="sep"></div>
+  <button class="btn sm primary" id="b-oback">Retour</button><button class="btn sm" id="b-oreset">Valeurs par défaut</button>
+</div></div>
+
+<div class="screen panelwrap" id="savepanel"><div class="panel card">
+  <h2>Sauvegarde</h2>
+  <p class="note">La partie s'enregistre seule dans ce navigateur, au format JSON, toutes les cinq secondes et après chaque vente ou achat. Vous pouvez copier ce JSON pour le garder ailleurs, ou en coller un pour le charger.</p>
+  <textarea id="savebox" spellcheck="false"></textarea>
+  <div style="margin-top:12px"><button class="btn sm" id="b-copy">Copier</button><button class="btn sm" id="b-dl">Télécharger .json</button><button class="btn sm" id="b-import">Charger ce JSON</button><button class="btn sm primary" id="b-sback">Retour</button></div>
+  <div class="note" id="savemsg" style="margin-top:8px"></div>
+</div></div>
+
+<div class="screen panelwrap" id="term"><div class="panel card"><h2></h2><p></p><button class="btn sm primary" id="b-tclose">Fermer <small style="float:none;margin-left:8px">E</small></button></div></div>
+
+<div class="screen panelwrap" id="ending"><div class="panel card">
+  <h2>Le Phare est rallumé</h2>
+  <p>La lumière récoltée est rendue au ciel. Ce que le Dominion avait rayé de la carte redevient visible.</p>
+  <div class="stats"><div><b id="e-time"></b>Temps de jeu</div><div><b id="e-cry"></b>Cristaux brisés</div><div><b id="e-best"></b>Altitude maximale</div><div><b id="e-falls"></b>Rappels de la Balise</div></div>
+  <button class="btn primary" id="b-econt">Continuer à explorer</button>
+</div></div>
+
+<div id="rotate"><svg viewBox="0 0 48 48"><rect x="6" y="18" width="36" height="20" rx="3"/><path d="M14 10a14 14 0 0 1 20 0"/><path d="M34 4v6h-6"/></svg><div>Tournez votre téléphone à l'horizontale pour jouer.</div></div>
+<div class="layer" id="boot"><h1>LU<b>MEN</b></h1><div id="bootbar"><i></i></div><div id="booterr"></div></div>
+<script>/*__ASSETS__*/</script>
+<script>/*__BUNDLE__*/</script>
+</body>
+</html>

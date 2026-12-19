@@ -1,0 +1,22 @@
+{
+  "name": "lumen-ascension",
+  "version": "1.1.0",
+  "private": true,
+  "description": "LUMEN — Ascension : jeu 3D de plateforme et de récolte, jouable dans le navigateur.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "icons": "node tools/icons.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "esbuild": "^0.28.2",
+    "meshoptimizer": "^1.3.0",
+    "sharp": "^0.35.6"
+  }
+}

@@ -1,0 +1,31 @@
+<!DOCTYPE html><html><body style="margin:0;background:#223"><canvas id="c"></canvas>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const names = new URLSearchParams(location.search).get('n').split(',');
+const cols = 8, cell = 200, rows = Math.ceil(names.length/cols);
+const W = cols*cell, H = rows*cell;
+const canvas = document.getElementById('c');
+const r = new THREE.WebGLRenderer({canvas, antialias:true, preserveDrawingBuffer:true});
+r.setSize(W,H); r.setScissorTest(true); r.outputColorSpace = THREE.SRGBColorSpace;
+const loader = new GLTFLoader();
+const lab = document.createElement('div'); document.body.appendChild(lab);
+let done = 0;
+names.forEach((n,i)=>{
+  loader.load('/assets_all/'+n+'.glb', g=>{
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2a3350);
+    scene.add(new THREE.HemisphereLight(0xffffff,0x445566,1.6));
+    const d = new THREE.DirectionalLight(0xffeecc,2.5); d.position.set(3,5,4); scene.add(d);
+    g.scene.traverse(o=>{ if(o.isMesh){ const m=o.material; const s=new THREE.MeshStandardMaterial({color:m.color,map:m.map,vertexColors:m.vertexColors,roughness:.8}); o.material=s; }});
+    const box = new THREE.Box3().setFromObject(g.scene); const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
+    const s = Math.max(size.x,size.y,size.z);
+    const cam = new THREE.PerspectiveCamera(35,1,0.01,1000); cam.position.set(c.x+s*1.2,c.y+s*0.8,c.z+s*1.6); cam.lookAt(c);
+    scene.add(g.scene);
+    const x=(i%cols)*cell, y=H-(Math.floor(i/cols)+1)*cell;
+    r.setViewport(x,y,cell,cell); r.setScissor(x,y,cell,cell); r.render(scene,cam);
+    const t=document.createElement('div'); t.textContent=n+' '+size.x.toFixed(1)+'x'+size.y.toFixed(1)+'x'+size.z.toFixed(1); t.style.cssText=`position:absolute;left:${x+4}px;top:${Math.floor(i/cols)*cell+2}px;color:#fff;font:11px sans-serif;text-shadow:0 0 3px #000`; document.body.appendChild(t);
+    if(++done===names.length) document.title='done';
+  }, undefined, e=>{ console.error(n,e); if(++done===names.length) document.title='done'; });
+});
+</script></body></html>
