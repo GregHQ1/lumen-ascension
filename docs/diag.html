@@ -7,15 +7,16 @@
 <title>LUMEN — diagnostic de l'appareil</title>
 <style>
 html,body{margin:0;background:#0b1020;color:#eef3ff;font-family:Arial,Helvetica,sans-serif}
-body{padding:10px 14px}
-h1{font-size:17px;margin:0 0 6px;letter-spacing:2px}
-#v{font-size:17px;font-weight:bold;padding:7px 10px;margin:0 0 8px;border-radius:6px;background:#2a2f45}
+body{padding:8px 12px}
+h1{font-size:15px;margin:0 0 5px;letter-spacing:2px}
+#v{font-size:16px;font-weight:bold;padding:6px 10px;margin:0 0 6px;border-radius:6px;background:#2a2f45}
 #v.ok{background:#1f6b3a}#v.ko{background:#8a2b2b}
 table{border-collapse:collapse;width:100%}
-td{font-size:15px;line-height:1.25;padding:3px 6px;border-bottom:1px solid #2a2f45;vertical-align:top}
+td{font-size:14px;line-height:1.2;padding:2px 6px;border-bottom:1px solid #2a2f45;vertical-align:top}
 td:first-child{color:#a9b4d0;white-space:nowrap;width:1%}
 td b{color:#7fe9ff}
-#ua{font-size:11px;color:#a9b4d0;margin-top:8px;word-break:break-all}
+#ua{font-size:11px;color:#a9b4d0;margin-top:6px;word-break:break-all}
+#b3{display:block;width:160px;height:auto;margin-top:6px;border:1px solid #2a2f45}
 a{color:#ffc266}
 </style>
 </head>
@@ -24,24 +25,31 @@ a{color:#ffc266}
 <div id="v">Mesure en cours…</div>
 <table id="t"></table>
 <div id="ua"></div>
+<div id="slot"></div>
 <p style="font-size:13px"><a href="./">Retour au jeu</a></p>
 <script>
-// Page de diagnostic : dit ce que le navigateur de l'appareil sait faire. Écrite en JavaScript ancien (ES5) pour s'ouvrir partout.
+// Page de diagnostic : dit ce que le navigateur de l'appareil sait faire et à quelle vitesse.
+// Écrite en JavaScript ancien (ES5) et en WebGL 1 brut pour s'ouvrir sur les navigateurs que le jeu refuse.
 (function () {
   var rows = [];
-  function add(k, v) { rows.push([k, v]); }
+  function add(k, v) { rows.push([k, v]); return rows.length - 1; }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   function draw() {
     var h = '', i;
     for (i = 0; i < rows.length; i++) h += '<tr><td>' + esc(rows[i][0]) + '</td><td><b>' + esc(rows[i][1]) + '</b></td></tr>';
     document.getElementById('t').innerHTML = h;
   }
+  function set(i, v) { rows[i][1] = v; draw(); }
   function syntax(code) { try { new Function(code); return true; } catch (e) { return false; } }
-  function ctx(names) {
+  function ctx(names, attrs) {
     var c = document.createElement('canvas'), g = null, i;
-    for (i = 0; i < names.length && !g; i++) { try { g = c.getContext(names[i]); } catch (e) { g = null; } }
+    for (i = 0; i < names.length && !g; i++) { try { g = c.getContext(names[i], attrs); } catch (e) { g = null; } }
     return g;
   }
+  function lose(g) { try { var e = g && g.getExtension('WEBGL_lose_context'); if (e) e.loseContext(); } catch (x) {} }
+  function now() { return (window.performance && performance.now) ? performance.now() : +new Date(); }
+  var raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame;
+
   var ua = navigator.userAgent || '', m;
   m = /(?:Chrome|CriOS)\/(\d+)/.exec(ua);
   var chrome = m ? +m[1] : 0, wv = /; wv\)| Version\/\d+\.\d+ Chrome\//.test(ua);
@@ -53,45 +61,135 @@ a{color:#ffc266}
   add('Système', sys + (m ? ' — ' + m[1] : ''));
 
   var gl2 = ctx(['webgl2']), gl1 = ctx(['webgl', 'experimental-webgl']), g = gl2 || gl1;
-  add('WebGL 2 (requis par le jeu)', gl2 ? 'oui' : 'NON');
-  add('WebGL 1', gl1 ? 'oui' : 'NON');
-  var name = '', ext = null;
+  var has2 = !!gl2, has1 = !!gl1;
+  add('WebGL 2 (jeu actuel)', has2 ? 'oui' : 'NON');
+  add('WebGL 1', has1 ? 'oui' : 'NON');
+  var name = '', ext = null, list = [], miss = [], i, high = false, tex = 0, hdr = false;
+  var wanted = [['OES_element_index_uint', 'index 32 bits'], ['OES_standard_derivatives', 'dérivées'], ['ANGLE_instanced_arrays', 'instances'], ['OES_vertex_array_object', 'VAO'], ['WEBGL_depth_texture', 'profondeur'], ['OES_texture_half_float', 'demi-flottant']];
   if (g) {
     try { ext = g.getExtension('WEBGL_debug_renderer_info'); } catch (e) {}
     try { name = ext ? g.getParameter(ext.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER); } catch (e) {}
+    try { tex = g.getParameter(g.MAX_TEXTURE_SIZE); } catch (e) {}
+    try { var pf = g.getShaderPrecisionFormat(g.FRAGMENT_SHADER, g.HIGH_FLOAT); high = !!(pf && pf.precision > 0); } catch (e) {}
+    if (gl1) for (i = 0; i < wanted.length; i++) { var ok = false; try { ok = !!gl1.getExtension(wanted[i][0]); } catch (e) {} (ok ? list : miss).push(wanted[i][1]); }
+    if (gl2) { try { hdr = !!(gl2.getExtension('EXT_color_buffer_float') || gl2.getExtension('EXT_color_buffer_half_float')); } catch (e) {} }
   }
   add('Puce graphique', g ? (name || 'non communiquée') : 'inaccessible sans WebGL');
-  var i2d = rows.length; add('Dessin 2D', 'mesure…');
+  var i3a = add('3D d\'essai légère', has1 ? 'en attente…' : 'sans objet');
+  var i3b = add('3D d\'essai chargée', has1 ? 'en attente…' : 'sans objet');
+  var i2d = add('Dessin 2D', 'mesure…');
+  if (has1) add('Extensions WebGL 1', (list.length ? list.join(', ') : 'aucune') + (miss.length ? ' ; absentes : ' + miss.join(', ') : ''));
+  if (g) add('Calcul des pixels', (high ? 'haute précision' : 'précision moyenne seulement') + ', texture max ' + tex + ' px' + (has2 ? (hdr ? ', HDR oui' : ', HDR non') : ''));
   var es = syntax('var a={};a?.b;a??1') ? 'ES2020' : (syntax('async function f(){}') ? 'ES2017' : (syntax('class A{};let b=()=>1') ? 'ES2015' : 'ES5'));
   add('JavaScript', es);
-  if (g) {
-    try { add('Texture maximale', g.getParameter(g.MAX_TEXTURE_SIZE) + ' px'); } catch (e) {}
-    if (gl2) { var hf = false; try { hf = !!(gl2.getExtension('EXT_color_buffer_float') || gl2.getExtension('EXT_color_buffer_half_float')); } catch (e) {} add('Rendu HDR', hf ? 'oui' : 'non'); }
-  }
   add('Écran', screen.width + ' × ' + screen.height + ', densité ' + (window.devicePixelRatio || 1) + ', fenêtre ' + window.innerWidth + ' × ' + window.innerHeight);
   add('Tactile', (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) ? 'oui' + (navigator.maxTouchPoints ? ' (' + navigator.maxTouchPoints + (navigator.maxTouchPoints > 1 ? ' doigts)' : ' doigt)') : '') : 'non');
   add('Processeur, mémoire', (navigator.hardwareConcurrency ? navigator.hardwareConcurrency + ' cœurs' : 'cœurs inconnus') + ', ' + (navigator.deviceMemory ? navigator.deviceMemory + ' Go' : 'mémoire non communiquée'));
   var v = document.getElementById('v');
-  v.className = gl2 ? 'ok' : 'ko';
-  v.innerHTML = gl2 ? 'Jeu 3D : possible sur cet appareil' : (gl1 ? 'Jeu 3D : impossible ici (WebGL 1 seulement)' : 'Jeu 3D : impossible ici (aucun WebGL)');
+  v.className = has2 ? 'ok' : 'ko';
+  v.innerHTML = has2 ? 'Jeu 3D actuel : possible sur cet appareil' : (has1 ? 'Jeu 3D actuel : impossible ici (WebGL 1 seulement)' : 'Jeu 3D actuel : impossible ici (aucun WebGL)');
   document.getElementById('ua').innerHTML = esc(ua);
   draw();
+  lose(gl2); lose(gl1); gl2 = gl1 = g = null; // on libère les contextes de détection avant les mesures
 
-  // Vitesse du dessin 2D : un décor simple redessiné pendant 1,5 s. 60 images par seconde est le maximum habituel.
-  var c2 = document.createElement('canvas'); c2.width = 480; c2.height = 270;
-  var d = c2.getContext && c2.getContext('2d'), raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame;
-  function now() { return (window.performance && performance.now) ? performance.now() : +new Date(); }
-  if (!d || !raf) { rows[i2d][1] = d ? 'mesure impossible' : 'NON'; draw(); return; }
-  var t0 = now(), frames = 0;
-  function tick() {
-    var i, t = now() - t0, gr = d.createLinearGradient(0, 0, 0, 270);
-    gr.addColorStop(0, '#2a2558'); gr.addColorStop(1, '#ff9a6b'); d.fillStyle = gr; d.fillRect(0, 0, 480, 270);
-    for (i = 0; i < 300; i++) { d.fillStyle = i % 2 ? '#7fe9ff' : '#3a3f5c'; d.fillRect((i * 37 + t * 0.05) % 480, (i * 53) % 270, 18, 12); }
-    for (i = 0; i < 40; i++) { d.beginPath(); d.arc((i * 71 + t * 0.03) % 480, (i * 29) % 270, 9, 0, 6.283); d.fillStyle = '#ffc266'; d.fill(); }
-    frames++;
-    if (t < 1500) raf(tick); else { rows[i2d][1] = Math.round(frames * 1000 / t) + ' images par seconde'; draw(); }
+  // ---------- Vitesse du dessin 2D : un décor simple redessiné pendant 1,5 s (60 images par seconde est le maximum habituel) ----------
+  function bench2d(next) {
+    var c2 = document.createElement('canvas'); c2.width = 480; c2.height = 270;
+    var d = c2.getContext && c2.getContext('2d');
+    if (!d || !raf) { set(i2d, d ? 'mesure impossible' : 'NON'); next(); return; }
+    var t0 = now(), frames = 0;
+    function tick() {
+      var k, t = now() - t0, gr = d.createLinearGradient(0, 0, 0, 270);
+      gr.addColorStop(0, '#2a2558'); gr.addColorStop(1, '#ff9a6b'); d.fillStyle = gr; d.fillRect(0, 0, 480, 270);
+      for (k = 0; k < 300; k++) { d.fillStyle = k % 2 ? '#7fe9ff' : '#3a3f5c'; d.fillRect((k * 37 + t * 0.05) % 480, (k * 53) % 270, 18, 12); }
+      for (k = 0; k < 40; k++) { d.beginPath(); d.arc((k * 71 + t * 0.03) % 480, (k * 29) % 270, 9, 0, 6.283); d.fillStyle = '#ffc266'; d.fill(); }
+      frames++;
+      if (t < 1500) raf(tick); else { set(i2d, Math.round(frames * 1000 / t) + ' images par seconde'); next(); }
+    }
+    raf(tick);
   }
-  raf(tick);
+
+  // ---------- Vitesse 3D en WebGL 1, à la taille de l'écran ----------
+  // Un ciel plein écran, puis des îlots texturés, éclairés et embrumés au pixel, un appel de dessin par îlot.
+  // Chaque îlot compte 1 058 triangles. Essai léger : 60 îlots. Essai chargé : 150 îlots. Ni ombres ni effets, comme le serait une version allégée.
+  var G = 23, TRIS = G * G * 2, gl = null, prog = null, sky = null, bIsl = null, bSky = null, uM = null, uO = null, cv = null, px = null, MVP = null;
+  function mul(a, b) { var o = [], r, c, k, s; for (c = 0; c < 4; c++) for (r = 0; r < 4; r++) { s = 0; for (k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+  function setup3d() {
+    var W = Math.min(1280, Math.max(window.innerWidth, window.innerHeight)), H = Math.min(720, Math.min(window.innerWidth, window.innerHeight));
+    cv = document.createElement('canvas'); cv.id = 'b3'; cv.width = W; cv.height = H; document.getElementById('slot').appendChild(cv);
+    var at = { antialias: false, alpha: false, depth: true, stencil: false };
+    try { gl = cv.getContext('webgl', at) || cv.getContext('experimental-webgl', at); } catch (e) { gl = null; }
+    if (!gl) throw new Error('contexte refusé');
+    function sh(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader : ' + gl.getShaderInfoLog(s)); return s; }
+    function link(vs, fs) {
+      var p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+      gl.bindAttribLocation(p, 0, 'p'); gl.bindAttribLocation(p, 1, 'n'); gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('programme : ' + gl.getProgramInfoLog(p));
+      return p;
+    }
+    prog = link(
+      'attribute vec3 p; attribute vec3 n; uniform mat4 m; uniform vec3 o; varying vec3 vn; varying vec3 vw; varying vec3 vt; varying vec2 vu; void main(){ vec3 w = p + o; vn = n; vw = w; vu = p.xz * 0.8; vt = mix(vec3(0.33, 0.6, 0.45), vec3(0.8, 0.68, 0.56), clamp(p.y * 1.6, 0.0, 1.0)); gl_Position = m * vec4(w, 1.0); }',
+      'precision mediump float; uniform sampler2D tx; varying vec3 vn; varying vec3 vw; varying vec3 vt; varying vec2 vu; void main(){ float l = max(dot(normalize(vn), vec3(0.37, 0.74, 0.56)), 0.0); vec3 c = vt * texture2D(tx, vu).rgb * (0.4 + 0.85 * l); gl_FragColor = vec4(mix(c, vec3(0.62, 0.52, 0.74), clamp(length(vw) / 60.0, 0.0, 1.0)), 1.0); }');
+    sky = link(
+      'attribute vec3 p; varying float h; void main(){ h = p.y * 0.5 + 0.5; gl_Position = vec4(p.xy, 0.0, 1.0); }',
+      'precision mediump float; varying float h; void main(){ gl_FragColor = vec4(mix(vec3(0.86, 0.62, 0.66), vec3(0.3, 0.3, 0.62), clamp(h, 0.0, 1.0)), 1.0); }');
+    gl.useProgram(prog); uM = gl.getUniformLocation(prog, 'm'); uO = gl.getUniformLocation(prog, 'o'); gl.uniform1i(gl.getUniformLocation(prog, 'tx'), 0);
+    // texture de grain 64 × 64, avec ses niveaux réduits
+    var T = new Uint8Array(64 * 64 * 4), i, v;
+    for (i = 0; i < 64 * 64; i++) { v = 190 + ((i * 7919 + (i >> 6) * 104729) % 66); T[i * 4] = v; T[i * 4 + 1] = v; T[i * 4 + 2] = v; T[i * 4 + 3] = 255; }
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, T);
+    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    var P = new Float32Array((G + 1) * (G + 1) * 6), I = new Uint16Array(TRIS * 3), a, b, k = 0, x, z, r2, y, nx, nz, nl, q;
+    for (b = 0; b <= G; b++) for (a = 0; a <= G; a++) {
+      x = -1.2 + 2.4 * a / G; z = -1.2 + 2.4 * b / G; r2 = (x * x + z * z) / 1.44; y = r2 < 1 ? 0.7 * (1 - r2) : 0;
+      nx = r2 < 1 ? 0.97 * x : 0; nz = r2 < 1 ? 0.97 * z : 0; nl = Math.sqrt(nx * nx + 1 + nz * nz);
+      P[k++] = x; P[k++] = y; P[k++] = z; P[k++] = nx / nl; P[k++] = 1 / nl; P[k++] = nz / nl;
+    }
+    k = 0;
+    for (b = 0; b < G; b++) for (a = 0; a < G; a++) { q = b * (G + 1) + a; I[k++] = q; I[k++] = q + G + 1; I[k++] = q + 1; I[k++] = q + 1; I[k++] = q + G + 1; I[k++] = q + G + 2; }
+    bIsl = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bIsl); gl.bufferData(gl.ARRAY_BUFFER, P, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW);
+    bSky = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bSky); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.viewport(0, 0, W, H); gl.clearColor(0.3, 0.3, 0.62, 1);
+    // projection (60°) × vue (œil à 5 m de haut, regard plongeant de 18°)
+    var f = 1 / Math.tan(Math.PI / 6), asp = W / H, nr = 0.5, fr = 150;
+    var pr = [f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (fr + nr) / (nr - fr), -1, 0, 0, 2 * fr * nr / (nr - fr), 0];
+    var ca = Math.cos(0.32), sa = Math.sin(0.32), vw = [1, 0, 0, 0, 0, ca, sa, 0, 0, -sa, ca, 0, 0, -5 * ca, -5 * sa, 1];
+    MVP = new Float32Array(mul(pr, vw)); px = new Uint8Array(4);
+  }
+  function frame3d(n, t) {
+    var k, col, row;
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(sky); gl.disable(gl.DEPTH_TEST); gl.disableVertexAttribArray(1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bSky); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.useProgram(prog); gl.enable(gl.DEPTH_TEST); gl.enableVertexAttribArray(1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bIsl); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+    gl.uniformMatrix4fv(uM, false, MVP);
+    for (k = 0; k < n; k++) { col = k % 10; row = (k - col) / 10; gl.uniform3f(uO, (col - 4.5) * 2.4, 0.25 * Math.sin(t * 0.002 + k), -3 - row * 2.4); gl.drawElements(gl.TRIANGLES, TRIS * 3, gl.UNSIGNED_SHORT, 0); }
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // oblige la puce à finir l'image avant de compter
+  }
+  // Le navigateur plafonne en général à 60 images par seconde : le temps de calcul par image dit la marge qui reste en dessous.
+  function bench3d(n, row, next) {
+    var label = Math.round(n * TRIS / 1000) + ' 000 triangles, ' + n + ' appels : ';
+    try {
+      if (!gl) setup3d();
+      var warm = 0, t0 = 0, frames = 0, work = 0;
+      var tick = function () {
+        try {
+          var t = now(); frame3d(n, t); var d = now() - t;
+          if (warm < 5) { warm++; t0 = now(); frames = 0; work = 0; raf(tick); return; }
+          frames++; work += d;
+          if (t - t0 < 2500) { raf(tick); return; }
+          var err = gl.getError(), lost = gl.isContextLost && gl.isContextLost();
+          set(row, label + (lost ? 'contexte perdu' : (err ? 'erreur ' + err : Math.round(frames * 1000 / (now() - t0)) + ' images par seconde, ' + (work / frames).toFixed(1).replace('.', ',') + ' ms de calcul par image')) + ' (' + cv.width + ' × ' + cv.height + ')');
+        } catch (e) { set(row, label + 'échec (' + (e && e.message ? e.message : e) + ')'); }
+        next();
+      };
+      set(row, label + 'mesure…'); raf(tick);
+    } catch (e) { set(row, label + 'échec (' + (e && e.message ? e.message : e) + ')'); next(); }
+  }
+  function done() { var e = document.getElementById('v'); e.innerHTML = e.innerHTML + ' — mesures terminées'; }
+  bench2d(function () { if (has1 && raf) bench3d(60, i3a, function () { bench3d(150, i3b, done); }); else done(); });
 })();
 </script>
 </body>
