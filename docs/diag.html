@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>LUMEN — diagnostic de l'appareil</title>
+<style>
+html,body{margin:0;background:#0b1020;color:#eef3ff;font-family:Arial,Helvetica,sans-serif}
+body{padding:10px 14px}
+h1{font-size:17px;margin:0 0 6px;letter-spacing:2px}
+#v{font-size:17px;font-weight:bold;padding:7px 10px;margin:0 0 8px;border-radius:6px;background:#2a2f45}
+#v.ok{background:#1f6b3a}#v.ko{background:#8a2b2b}
+table{border-collapse:collapse;width:100%}
+td{font-size:15px;line-height:1.25;padding:3px 6px;border-bottom:1px solid #2a2f45;vertical-align:top}
+td:first-child{color:#a9b4d0;white-space:nowrap;width:1%}
+td b{color:#7fe9ff}
+#ua{font-size:11px;color:#a9b4d0;margin-top:8px;word-break:break-all}
+a{color:#ffc266}
+</style>
+</head>
+<body>
+<h1>LUMEN — diagnostic</h1>
+<div id="v">Mesure en cours…</div>
+<table id="t"></table>
+<div id="ua"></div>
+<p style="font-size:13px"><a href="./">Retour au jeu</a></p>
+<script>
+// Page de diagnostic : dit ce que le navigateur de l'appareil sait faire. Écrite en JavaScript ancien (ES5) pour s'ouvrir partout.
+(function () {
+  var rows = [];
+  function add(k, v) { rows.push([k, v]); }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function draw() {
+    var h = '', i;
+    for (i = 0; i < rows.length; i++) h += '<tr><td>' + esc(rows[i][0]) + '</td><td><b>' + esc(rows[i][1]) + '</b></td></tr>';
+    document.getElementById('t').innerHTML = h;
+  }
+  function syntax(code) { try { new Function(code); return true; } catch (e) { return false; } }
+  function ctx(names) {
+    var c = document.createElement('canvas'), g = null, i;
+    for (i = 0; i < names.length && !g; i++) { try { g = c.getContext(names[i]); } catch (e) { g = null; } }
+    return g;
+  }
+  var ua = navigator.userAgent || '', m;
+  m = /(?:Chrome|CriOS)\/(\d+)/.exec(ua);
+  var chrome = m ? +m[1] : 0, wv = /; wv\)| Version\/\d+\.\d+ Chrome\//.test(ua);
+  var browser = chrome ? (wv ? 'WebView Android, moteur Chrome ' : 'Chrome ') + chrome : (/Firefox\/(\d+)/.exec(ua) ? 'Firefox ' + /Firefox\/(\d+)/.exec(ua)[1] : (/Version\/([\d.]+).*Safari/.exec(ua) ? 'Safari ' + /Version\/([\d.]+).*Safari/.exec(ua)[1] : 'inconnu'));
+  add('Navigateur', browser);
+  m = /Android ([\d.]+)/.exec(ua);
+  var sys = m ? 'Android ' + m[1] : (/iPhone|iPad/.test(ua) ? 'iOS' : (/Mac OS X/.test(ua) ? 'macOS' : (/Windows/.test(ua) ? 'Windows' : 'inconnu')));
+  m = /Android [\d.]+;\s*([^;)]+?)(?:\s+Build\/|[;)])/.exec(ua);
+  add('Système', sys + (m ? ' — ' + m[1] : ''));
+
+  var gl2 = ctx(['webgl2']), gl1 = ctx(['webgl', 'experimental-webgl']), g = gl2 || gl1;
+  add('WebGL 2 (requis par le jeu)', gl2 ? 'oui' : 'NON');
+  add('WebGL 1', gl1 ? 'oui' : 'NON');
+  var name = '', ext = null;
+  if (g) {
+    try { ext = g.getExtension('WEBGL_debug_renderer_info'); } catch (e) {}
+    try { name = ext ? g.getParameter(ext.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER); } catch (e) {}
+  }
+  add('Puce graphique', g ? (name || 'non communiquée') : 'inaccessible sans WebGL');
+  var i2d = rows.length; add('Dessin 2D', 'mesure…');
+  var es = syntax('var a={};a?.b;a??1') ? 'ES2020' : (syntax('async function f(){}') ? 'ES2017' : (syntax('class A{};let b=()=>1') ? 'ES2015' : 'ES5'));
+  add('JavaScript', es);
+  if (g) {
+    try { add('Texture maximale', g.getParameter(g.MAX_TEXTURE_SIZE) + ' px'); } catch (e) {}
+    if (gl2) { var hf = false; try { hf = !!(gl2.getExtension('EXT_color_buffer_float') || gl2.getExtension('EXT_color_buffer_half_float')); } catch (e) {} add('Rendu HDR', hf ? 'oui' : 'non'); }
+  }
+  add('Écran', screen.width + ' × ' + screen.height + ', densité ' + (window.devicePixelRatio || 1) + ', fenêtre ' + window.innerWidth + ' × ' + window.innerHeight);
+  add('Tactile', (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) ? 'oui' + (navigator.maxTouchPoints ? ' (' + navigator.maxTouchPoints + (navigator.maxTouchPoints > 1 ? ' doigts)' : ' doigt)') : '') : 'non');
+  add('Processeur, mémoire', (navigator.hardwareConcurrency ? navigator.hardwareConcurrency + ' cœurs' : 'cœurs inconnus') + ', ' + (navigator.deviceMemory ? navigator.deviceMemory + ' Go' : 'mémoire non communiquée'));
+  var v = document.getElementById('v');
+  v.className = gl2 ? 'ok' : 'ko';
+  v.innerHTML = gl2 ? 'Jeu 3D : possible sur cet appareil' : (gl1 ? 'Jeu 3D : impossible ici (WebGL 1 seulement)' : 'Jeu 3D : impossible ici (aucun WebGL)');
+  document.getElementById('ua').innerHTML = esc(ua);
+  draw();
+
+  // Vitesse du dessin 2D : un décor simple redessiné pendant 1,5 s. 60 images par seconde est le maximum habituel.
+  var c2 = document.createElement('canvas'); c2.width = 480; c2.height = 270;
+  var d = c2.getContext && c2.getContext('2d'), raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame;
+  function now() { return (window.performance && performance.now) ? performance.now() : +new Date(); }
+  if (!d || !raf) { rows[i2d][1] = d ? 'mesure impossible' : 'NON'; draw(); return; }
+  var t0 = now(), frames = 0;
+  function tick() {
+    var i, t = now() - t0, gr = d.createLinearGradient(0, 0, 0, 270);
+    gr.addColorStop(0, '#2a2558'); gr.addColorStop(1, '#ff9a6b'); d.fillStyle = gr; d.fillRect(0, 0, 480, 270);
+    for (i = 0; i < 300; i++) { d.fillStyle = i % 2 ? '#7fe9ff' : '#3a3f5c'; d.fillRect((i * 37 + t * 0.05) % 480, (i * 53) % 270, 18, 12); }
+    for (i = 0; i < 40; i++) { d.beginPath(); d.arc((i * 71 + t * 0.03) % 480, (i * 29) % 270, 9, 0, 6.283); d.fillStyle = '#ffc266'; d.fill(); }
+    frames++;
+    if (t < 1500) raf(tick); else { rows[i2d][1] = Math.round(frames * 1000 / t) + ' images par seconde'; draw(); }
+  }
+  raf(tick);
+})();
+</script>
+</body>
+</html>

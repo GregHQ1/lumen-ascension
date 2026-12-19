@@ -39,6 +39,8 @@ node build.mjs
 
 Les essais de `tools/t1.mjs` pilotent Chrome avec Playwright ; les chemins vers Chrome et Playwright en tête du fichier sont ceux de la machine où ils ont été écrits.
 
+Le jeu demande WebGL 2. `web/diag.html` (en ligne : `diag.html`) affiche ce que le navigateur d'un appareil prend en charge : version, WebGL 1 et 2, puce graphique, vitesse du dessin 2D. Elle est écrite en ES5 pour s'ouvrir sur les navigateurs anciens ; `node tools/diag_test.mjs` la vérifie dans trois situations.
+
 Deux essais surveillent le rendu sur les cartes Apple, où `pow()` d'une base négative rend NaN alors que le rendu logiciel de Chrome rend un nombre fini : `EMU=1 node tools/t1.mjs nan` reproduit ce comportement et compte les pixels invalides de l'image HDR vue par vue (attendu : 0), `node tools/t1.mjs guard` force un halo à émettre une valeur invalide et vérifie que le reste de l'écran reste intact.
 
 ## Crédits
