@@ -7,7 +7,8 @@ const $ = id => document.getElementById(id);
 const KEY = 'lumen-ascension.sauvegarde.v1', OKEY = 'lumen-ascension.options.v1';
 export const DEFAULT_OPTS = { music: 0.6, sfx: 0.8, voice: 0.9, res: 1, quality: 'high', sens: 1, fov: 82, shake: 1, bob: 1, invertY: false };
 export class Save {
-  constructor() { this.mem = {}; this.data = this.fresh(); this.opts = { ...DEFAULT_OPTS }; try { const o = this.get(OKEY); if (o) Object.assign(this.opts, JSON.parse(o)); else if (typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches) { this.opts.quality = 'medium'; this.opts.auto = true; } } catch (e) { } }
+  // Premier lancement sur un appareil tactile : qualité moyenne, ou basse d'emblée s'il a 2 Go de mémoire ou moins ; le jeu ajuste ensuite seul (auto).
+  constructor() { this.mem = {}; this.data = this.fresh(); this.opts = { ...DEFAULT_OPTS }; try { const o = this.get(OKEY); if (o) Object.assign(this.opts, JSON.parse(o)); else if (typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches) { this.opts.quality = navigator.deviceMemory && navigator.deviceMemory <= 2 ? 'low' : 'medium'; this.opts.auto = true; } } catch (e) { } }
   fresh() { return { v: 1, flux: 0, sold: 0, bag: [0, 0, 0, 0, 0], tool: 1, up: { sac: 0, aimant: 0, bottes: 0, dash: 0 }, level: 0, phare: false, best: 0, seen: {}, pos: null, yaw: 0, play: 0, stats: { crystals: 0, falls: 0 }, date: null }; }
   get(k) { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch (e) { } return this.mem[k] || null; }
   set(k, v) { this.mem[k] = v; try { localStorage.setItem(k, v); } catch (e) { } }

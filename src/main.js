@@ -1,4 +1,5 @@
 // LUMEN — Ascension. Point d'entrée : rendu, entrées, états (titre, jeu, pause), options, sauvegarde automatique.
+import './compat.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -63,15 +64,18 @@ async function boot() {
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); }
   catch (e) {
-    // three.js demande WebGL 2. On dit à l'écran ce que l'appareil propose : la réponse n'est pas la même pour un vieux navigateur et pour une puce graphique trop ancienne.
-    let gl1 = null; try { const c = document.createElement('canvas'); gl1 = c.getContext('webgl') || c.getContext('experimental-webgl'); } catch (_) { gl1 = null; }
-    ui.bootError(gl1 ? 'Cet appareil ne gère que WebGL 1 et le jeu demande WebGL 2 : il ne peut pas s\u2019afficher ici. Il fonctionne sur un ordinateur ou un téléphone récent.'
+    // Deux causes à ne pas confondre : le navigateur refuse le contexte WebGL 2, ou three.js échoue ensuite pour une autre raison
+    // (fonction JavaScript absente d'un navigateur ancien, par exemple). Seule la première se dit « pas de WebGL 2 » ; la seconde s'affiche telle quelle.
+    const has = n => { try { return !!document.createElement('canvas').getContext(n); } catch (_) { return false; } };
+    console.error(e);
+    if (has('webgl2')) ui.bootError('Le rendu 3D n\u2019a pas pu démarrer sur ce navigateur : ' + (e && e.message ? e.message : e));
+    else ui.bootError(has('webgl') || has('experimental-webgl') ? 'Cet appareil ne gère que WebGL 1 et le jeu demande WebGL 2 : il ne peut pas s\u2019afficher ici. Il fonctionne sur un ordinateur ou un téléphone récent.'
       : 'Ce navigateur n\u2019active pas WebGL : le jeu ne peut pas s\u2019afficher. Sur un ordinateur, essayez Chrome, Edge, Firefox ou Safari à jour, avec l\u2019accélération matérielle.');
     // Sous le message, un bouton ouvre la page de diagnostic embarquée dans ce fichier (web/diag.html) : ce que l'appareil sait afficher et à quelle vitesse.
     // Elle remplace la page en place, sans autre adresse à ouvrir : certains navigateurs filtrés n'autorisent que celle du jeu.
     const diag = window.__LUMEN_DIAG__;
     if (diag) {
-      const b = document.createElement('button'); b.className = 'btn primary sm'; b.id = 'b-diag'; b.style.margin = '0'; b.textContent = 'Mesurer cet appareil';
+      const b = document.createElement('button'); b.className = 'btn primary sm'; b.id = 'b-diag'; b.style.margin = '22px 0 0'; b.textContent = 'Mesurer cet appareil';
       b.addEventListener('click', () => { document.open(); document.write(diag); document.close(); });
       $('boot').appendChild(b);
     }
@@ -189,7 +193,8 @@ async function boot() {
     if (player.grounded && player.ground && !player.ground.move && game.rescue <= 0) { S.pos = [+player.pos.x.toFixed(2), +player.pos.y.toFixed(2), +player.pos.z.toFixed(2)]; S.yaw = +player.yaw.toFixed(3); }
     save.write();
   }
-  function pause() { if (state !== 'play') return; redraw = 3; game.flushSale(); writeSave(); state = 'pause'; setPlaying(false); input.enabled = false; input.clear(); input.unlock(); audio.setMenu(true); audio.stopBeam(); ui.screen('pause'); }
+  const QNAME = { low: 'basse', medium: 'moyenne', high: 'haute', ultra: 'ultra' };
+  function pause() { if (state !== 'play') return; redraw = 3; $('p-fps').textContent = fps.v ? 'Fluidité mesurée : ' + Math.round(fps.v) + ' images par seconde, qualité ' + QNAME[opts.quality] + '.' : ''; game.flushSale(); writeSave(); state = 'pause'; setPlaying(false); input.enabled = false; input.clear(); input.unlock(); audio.setMenu(true); audio.stopBeam(); ui.screen('pause'); }
   function resume() { if (state !== 'pause') return; state = 'play'; setPlaying(true); input.clear(); input.enabled = true; ui.screen(null); audio.setMenu(false); audio.resume(); input.lock(); }
   save.onWrite = () => { if (state !== 'title') ui.saveBlink(); };
 
@@ -281,8 +286,9 @@ async function boot() {
     composer.render();
   }
   let last = performance.now();
+  const fps = { t: 0, n: 0, v: 0 }; // moyenne sur deux secondes de jeu, affichée dans le menu Pause
   // En pause, l'image est fixe : on ne la redessine que si la fenêtre ou un réglage a changé.
-  function frame(now) { requestAnimationFrame(frame); const dt = Math.min((now - last) / 1000, 0.1); last = now; update(dt); if (state !== 'pause' || redraw > 0) { render(); if (redraw > 0) redraw--; } }
+  function frame(now) { requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = Math.min(raw, 0.1); last = now; if (state === 'play') { fps.t += raw; fps.n++; if (fps.t >= 2) { fps.v = fps.n / fps.t; fps.t = 0; fps.n = 0; } } update(dt); if (state !== 'pause' || redraw > 0) { render(); if (redraw > 0) redraw--; } }
 
   toTitle(); update(0.016); render(); ui.bootDone();
   window.__LUMEN = { THREE, models, spawn, SAFE, composer: () => composer, game, player, world, ui, save, input, audio, renderer, camera, scene, particles, touch, view, get state() { return state; }, step(dt = 1 / 60, n = 1) { for (let i = 0; i < n; i++) update(dt); }, render, play, pause, resume, toTitle, writeSave, QUALITY };
