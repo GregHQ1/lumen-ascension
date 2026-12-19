@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { loadAll, models, spawn } from './assets.js';
 import { AudioSys } from './audio.js';
 import { buildWorld, SUN_DIR } from './world.js';
@@ -89,14 +89,43 @@ async function boot() {
 
   // ---------- Chaîne de rendu : monde, outil en main par-dessus, halo lumineux, sortie ----------
   let composer = null, bloom = null, W = 1, H = 1, PR = 1, redraw = 3;
+  // Une valeur non finie (NaN, infini) dans l'image HDR s'étale en grand rectangle à travers les flous du halo, puis rend le canvas
+  // transparent à cet endroit. lumenSafe la remplace par du noir, borne la couleur et force l'opacité. Le test porte sur les bits du
+  // nombre, pas sur isnan(), que certains compilateurs de shaders suppriment.
+  const SAFE = 'vec4 lumenSafe( vec4 c ) { bvec3 bad = equal( floatBitsToUint( c.rgb ) & uvec3( 0x7F800000u ), uvec3( 0x7F800000u ) ); return vec4( clamp( mix( c.rgb, vec3( 0.0 ), bad ), 0.0, 64.0 ), 1.0 ); }\n';
+  function guard(mat, from, to) {
+    const fs = mat.fragmentShader; if (!fs.includes(from) || !fs.includes('void main() {')) { console.warn('Garde-fou de rendu non posé'); return; }
+    mat.fragmentShader = fs.replace('void main() {', SAFE + 'void main() {').replace(from, to); mat.needsUpdate = true;
+  }
+  // Dernière passe : courbe de tons et conversion sRGB, comme l'OutputPass de three.js, mais sur une couleur assainie et avec une
+  // opacité toujours égale à 1. (L'OutputPass d'origine est compilée en GLSL ES 1, sans accès aux bits d'un nombre.)
+  class SafeOutputPass extends Pass {
+    constructor() {
+      super();
+      this.material = new THREE.ShaderMaterial({
+        uniforms: { tDiffuse: { value: null } }, depthTest: false, depthWrite: false,
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+        fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv;\n' + SAFE + 'void main() {\n gl_FragColor = lumenSafe( texture2D( tDiffuse, vUv ) );\n #include <tonemapping_fragment>\n #include <colorspace_fragment>\n gl_FragColor.a = 1.0;\n}',
+      });
+      this.quad = new FullScreenQuad(this.material);
+    }
+    render(renderer, writeBuffer, readBuffer) {
+      this.material.uniforms.tDiffuse.value = readBuffer.texture;
+      if (this.renderToScreen) renderer.setRenderTarget(null); else { renderer.setRenderTarget(writeBuffer); if (this.clear) renderer.clear(); }
+      this.quad.render(renderer);
+    }
+    dispose() { this.material.dispose(); this.quad.dispose(); }
+  }
   function buildComposer() {
-    if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); if (bloom) bloom.dispose(); }
+    if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); composer.passes.forEach(p => p.dispose()); }
     const rt = new THREE.WebGLRenderTarget(Math.max(2, Math.floor(W * PR)), Math.max(2, Math.floor(H * PR)), { type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: Q.msaa });
     composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
     const vmPass = new RenderPass(vmScene, vmCam); vmPass.clear = false; vmPass.clearDepth = true; composer.addPass(vmPass);
     bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.3, 0.55, 1.0); bloom.enabled = Q.bloom; composer.addPass(bloom);
-    composer.addPass(new OutputPass());
+    // Garde-fou : le halo ne lit que des valeurs assainies, et la sortie écrit toujours une couleur finie et opaque.
+    guard(bloom.materialHighPassFilter, 'vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = lumenSafe( texture2D( tDiffuse, vUv ) );');
+    composer.addPass(new SafeOutputPass());
   }
   function resize() {
     W = Math.max(2, innerWidth); H = Math.max(2, innerHeight); const dpr = Math.min(devicePixelRatio || 1, Q.maxPR); PR = Math.max(0.3, dpr * opts.res);
@@ -242,7 +271,7 @@ async function boot() {
   function frame(now) { requestAnimationFrame(frame); const dt = Math.min((now - last) / 1000, 0.1); last = now; update(dt); if (state !== 'pause' || redraw > 0) { render(); if (redraw > 0) redraw--; } }
 
   toTitle(); update(0.016); render(); ui.bootDone();
-  window.__LUMEN = { THREE, models, spawn, composer: () => composer, game, player, world, ui, save, input, audio, renderer, camera, scene, particles, touch, view, get state() { return state; }, step(dt = 1 / 60, n = 1) { for (let i = 0; i < n; i++) update(dt); }, render, play, pause, resume, toTitle, writeSave, QUALITY };
+  window.__LUMEN = { THREE, models, spawn, SAFE, composer: () => composer, game, player, world, ui, save, input, audio, renderer, camera, scene, particles, touch, view, get state() { return state; }, step(dt = 1 / 60, n = 1) { for (let i = 0; i < n; i++) update(dt); }, render, play, pause, resume, toTitle, writeSave, QUALITY };
   if (!TEST) requestAnimationFrame(frame);
 }
 

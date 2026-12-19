@@ -94,23 +94,23 @@ export function buildWorld(scene, quality) {
         vec3 d = normalize(vDir); float h = d.y;
         vec3 cHor = vec3(1.0,0.66,0.47), cMid = vec3(0.50,0.44,0.86), cTop = mix(vec3(0.12,0.17,0.52), vec3(0.03,0.04,0.16), uAlt);
         vec3 col = mix(cHor, cMid, smoothstep(-0.04,0.30,h)); col = mix(col, cTop, smoothstep(0.18,0.85,h));
-        col = mix(col, vec3(0.98,0.70,0.66), smoothstep(0.02,-0.35,h));
+        col = mix(col, vec3(0.98,0.70,0.66), (1.0-smoothstep(-0.35,0.02,h)));
         float s = max(dot(d,uSun),0.0);
         col += vec3(1.0,0.72,0.42) * (pow(s,6.0)*0.16 + pow(s,48.0)*0.3);
         col += vec3(1.0,0.93,0.78) * smoothstep(0.9993,0.9997,s) * 3.0;
         // Étoiles : plus nettes en altitude.
-        vec3 g = d*190.0; vec3 id = floor(g); vec3 f = fract(g)-0.5; float st = step(0.9965, hash(id)) * smoothstep(0.32,0.0,length(f));
+        vec3 g = d*190.0; vec3 id = floor(g); vec3 f = fract(g)-0.5; float st = step(0.9965, hash(id)) * (1.0-smoothstep(0.0,0.32,length(f)));
         col += vec3(0.85,0.9,1.0) * st * smoothstep(0.12,0.7,h) * (0.35 + uAlt*1.6) * (0.75+0.25*sin(uTime*2.0+hash(id)*40.0));
         // Planète du Dominion, voilée par l'atmosphère.
         float pd = dot(d,uPlanet); float pr = 0.21; float ang = acos(clamp(pd,-1.0,1.0));
         if(ang < pr){ vec3 rt = normalize(cross(uPlanet, vec3(0.0,1.0,0.0))); vec3 up = cross(rt,uPlanet); vec2 p = vec2(dot(d,rt),dot(d,up))/sin(pr); float z = sqrt(max(0.0,1.0-dot(p,p)));
           vec3 nrm = normalize(p.x*rt + p.y*up - z*uPlanet); float l = smoothstep(-0.15,0.6,dot(nrm,uSun));
           float band = 0.5+0.5*sin(p.y*17.0 + sin(p.x*5.0)*1.6); vec3 pc = mix(vec3(0.62,0.48,0.78), vec3(1.0,0.78,0.62), band);
-          float edge = smoothstep(pr, pr*0.96, ang); col = mix(col, col*0.62 + pc*l*0.55, edge); }
+          float edge = (1.0-smoothstep(pr*0.96, pr, ang)); col = mix(col, col*0.62 + pc*l*0.55, edge); }
         // Anneau fin autour de la planète.
         { vec3 rt = normalize(cross(uPlanet, vec3(0.0,1.0,0.0))); vec3 up = cross(rt,uPlanet); vec2 p = vec2(dot(d,rt),dot(d,up)); p = vec2(p.x*0.94+p.y*0.34, (-p.x*0.34+p.y*0.94)*3.4); float rr = length(p)/sin(pr);
-          float ring = smoothstep(1.35,1.45,rr)*smoothstep(2.05,1.9,rr)*(0.6+0.4*sin(rr*40.0)); if(pd>0.0 && !(ang<pr && p.y>0.0)) col += vec3(1.0,0.85,0.75)*ring*0.16; }
-        col += vec3(1.0,0.95,0.85) * uGlow * (0.25 + pow(max(d.y,0.0),0.5)*0.5);
+          float ring = smoothstep(1.35,1.45,rr)*(1.0-smoothstep(1.9,2.05,rr))*(0.6+0.4*sin(rr*40.0)); if(pd>0.0 && !(ang<pr && p.y>0.0)) col += vec3(1.0,0.85,0.75)*ring*0.16; }
+        col += vec3(1.0,0.95,0.85) * uGlow * (0.25 + sqrt(max(d.y,0.0))*0.5);
         gl_FragColor = vec4(col,1.0);
       }`,
   });
