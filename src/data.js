@@ -36,6 +36,23 @@ export const UPGRADES = {
   dash: { name: 'Impulsion', model: 'generator', levels: [{}, { cost: 2500 }], desc: () => 'Ruée horizontale (clic droit ou F). Franchit les grands vides.' },
 };
 
+// Surcharge : amélioration sans plafond, proposée une fois la Foreuse acquise. Elle donne de quoi dépenser dans les archipels suivants.
+export const FORGE = { name: 'Surcharge', model: 'crystal_rock', step: 1.5, cost: l => Math.round(12000 * Math.pow(2.4, l) / 1000) * 1000 };
+
+// Dons des Gardiens : ils ne s'achètent pas.
+export const PERKS = {
+  reson: { name: 'Résonance', desc: 'Un cristal brisé entame ses voisins.', r: 5.5, part: 0.5 },
+  rappel: { name: 'Rappel', desc: 'Après une chute, la Balise vous repose sur la dernière île atteinte.' },
+  plane: { name: 'Plané', desc: 'Gardez Saut enfoncé en l\u2019air pour planer.', fall: 3.2 },
+};
+// Gardiens : trois sur le parcours (facultatifs), un au sommet (il verrouille le Phare). tier : outil minimal, comme pour un cristal.
+export const BOSSES = {
+  C: { name: 'Gardien du Verger', perk: 'reson', tier: 1, color: 0x8dffc4, emis: 0x1fd68a, shard: 'vif', nodes: 3, nodeHp: 8, coreHp: 14, cycles: 2, wave: 6, orb: 0, open: 9, bounty: 100, line: 'bossC' },
+  F: { name: 'Gardien de la Nef', perk: 'rappel', tier: 2, color: 0xc19bff, emis: 0x7a3cff, shard: 'dense', nodes: 4, nodeHp: 40, coreHp: 80, cycles: 3, wave: 5, orb: 3.4, open: 7.5, bounty: 800, line: 'bossF' },
+  I: { name: 'Gardien du Dépôt', perk: 'plane', tier: 3, color: 0xffd98a, emis: 0xff9a1f, shard: 'solaire', nodes: 5, nodeHp: 120, coreHp: 260, cycles: 3, wave: 4.6, orb: 2.8, open: 7.5, bounty: 5000, line: 'bossI' },
+  S: { name: 'Le Verrou de Vehl', final: true, tier: 3, color: 0xff9ab8, emis: 0xff2f6f, shard: 'coeur', nodes: 6, nodeHp: 300, coreHp: 900, cycles: 4, wave: 4.2, orb: 2.3, open: 7.5, bounty: 0, line: 'bossS' },
+};
+
 // Paliers de la Balise : Flux vendu cumulé. Chaque palier pose une rampe de lancement.
 export const BEACON = [
   { need: 0 },
@@ -66,6 +83,14 @@ export const LINES = {
   summit: ['INTENDANT VEHL', 'Si vous rallumez ce Phare, tout ce que le Dominion a rangé dans l\u2019ombre redevient visible. Moi compris.'],
   fall: ['LUMEN', 'La Balise m\u2019a rappelé. Le sac est intact.'],
   ending: ['INTENDANT VEHL', 'Dossier L-17 : clos. Motif : la carte était fausse.'],
+  bossWake: ['INTENDANT VEHL', 'Les Veilleurs ont laissé des gardiens. Ils ne font pas la différence entre vous et moi.'],
+  bossC: ['LUMEN', 'Le Gardien s\u2019est tu. Les cristaux se répondent : en briser un fait vibrer ses voisins.'],
+  bossF: ['LUMEN', 'La Balise me suit plus haut. Si je tombe, elle me repose sur la dernière île.'],
+  bossI: ['LUMEN', 'L\u2019air me porte. En gardant le saut enfoncé, je plane.'],
+  verrou: ['INTENDANT VEHL', 'Ce verrou est le mien. J\u2019y ai mis quatre cents ans de silence. Reculez, L-17.'],
+  bossS: ['INTENDANT VEHL', 'Le verrou a cédé. Il ne reste que vous, le Phare, et ma signature au bas de l\u2019ordre d\u2019extinction.'],
+  passage: ['INTENDANT VEHL', 'Un phare rallumé. J\u2019en ai éteint d\u2019autres, plus loin. Le passage qui vient de s\u2019ouvrir y mène.'],
+  world2: ['LUMEN', 'Un autre archipel autour de la même Balise. La lumière y est plus dense, les éclats valent davantage.'],
 };
 
 export const TERMINALS = [

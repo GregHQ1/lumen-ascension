@@ -10,7 +10,8 @@ const b64dir = (dir, ext) => Object.fromEntries(fs.readdirSync(path.join(root, d
 
 const assets = { models: b64dir('assets/models', '.glb'), audio: b64dir('assets/audio', '.ogg'), tex: { cloud: fs.readFileSync(path.join(root, 'assets/tex/cloud.webp')).toString('base64') } };
 const res = await build({
-  entryPoints: [path.join(root, 'src/main.js')], bundle: true, format: 'iife', minify: !process.argv.includes('--dev'), write: false, target: 'es2019', // lisible par Chrome 74 (WebView Android de 2019) : ni ?. ni ?? legalComments: 'none',
+  entryPoints: [path.join(root, 'src/main.js')], bundle: true, format: 'iife', minify: !process.argv.includes('--dev'), write: false, target: 'es2019', supported: { bigint: true }, // BigInt (Chrome 67) sert aux signatures du multijoueur
+  // lisible par Chrome 74 (WebView Android de 2019) : ni ?. ni ?? legalComments: 'none',
   alias: { 'three/addons': path.join(root, 'node_modules/three/examples/jsm') },
 });
 const esc = s => s.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');

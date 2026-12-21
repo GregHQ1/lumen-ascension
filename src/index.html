@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <!--HEAD-->
 <title>LUMEN — Ascension</title>
+<link rel="icon" href="data:,">
 <meta name="claude:search" content="LUMEN — Ascension est un jeu 3D à la première personne jouable dans le navigateur. On récolte des éclats de lumière sur des îles flottantes, on les vend à une balise, puis on achète de meilleurs outils et des sauts pour grimper jusqu'au phare. Style low-poly au coucher du soleil, jeu de plateforme incrémental, sauvegarde automatique.">
 <style>
 :root{--cy:#7fe9ff;--go:#ffc266;--ink:#0b1020;--glass:rgba(13,17,34,.74);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--line:rgba(255,255,255,.14);--txt:#eef3ff;--dim:#a9b4d0}
@@ -47,6 +48,25 @@ body.cine .bar{height:9vh}body.cine #hud .fadeable{opacity:0}
 #tc small{display:block;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim)}
 #lvlbar{height:4px;border-radius:2px;background:rgba(255,255,255,.12);margin-top:7px;overflow:hidden}#lvlbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7fe9ff,#fff);box-shadow:0 0 10px var(--cy);transition:width .3s}
 #lvltxt{font-size:12px;margin-top:6px;color:var(--txt)}
+#boss{position:absolute;left:50%;top:calc(104px + var(--st));transform:translateX(-50%);padding:8px 16px 9px;width:34vw;max-width:360px;text-align:center;display:none;border-color:rgba(255,154,184,.5)}#boss.on{display:block}
+#boss small{display:block;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#ffc2d4}
+#bossbar{height:6px;border-radius:3px;background:rgba(255,255,255,.12);margin-top:6px;overflow:hidden}#bossbar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff6f91,#ffd0dc);transition:width .25s}
+#bosst{font-size:11.5px;margin-top:5px;color:var(--txt)}
+#race{position:absolute;left:calc(22px + var(--sl));top:calc(20px + var(--st));padding:10px 14px 8px;min-width:210px;max-width:270px;display:none}body.racing #race{display:block}body.racing #tl{display:none}
+#race small{display:block;font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--go);margin-bottom:5px}
+.prow{display:flex;align-items:baseline;padding:5px 0;border-top:1px solid var(--line);font-size:14px}.prow:first-of-type{border-top:0}
+.prow em{font-style:normal;width:20px;color:var(--dim);flex:none}.prow b{flex:1 1 auto;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:10px}.prow span{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}.prow i{font-style:normal;color:var(--cy);flex:none;margin-left:12px;min-width:52px;text-align:right}
+.prow.me b{color:var(--cy)}#race .prow{font-size:12.5px;padding:3px 0}
+#count{position:absolute;left:0;right:0;top:44vh;text-align:center;font-size:9vw;font-size:clamp(54px,9vw,120px);font-weight:200;letter-spacing:.1em;opacity:0;transition:opacity .25s;text-shadow:0 4px 40px rgba(0,0,0,.6);pointer-events:none}#count.on{opacity:1}
+#lobby .lead{color:var(--dim);line-height:1.55;margin:0 0 16px;font-size:14.5px}
+.fld{display:block;margin:0 0 12px}.fld span{display:block;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim);margin-bottom:5px}
+#lobby input{font:inherit;font-size:17px;color:var(--txt);background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:10px;padding:12px 14px;width:100%;user-select:text;-webkit-user-select:text;outline:none}#lobby input:focus{border-color:var(--cy)}
+.joinrow{display:flex;margin:0 0 4px}.joinrow input{flex:0 0 116px;width:116px!important;text-align:center;letter-spacing:.3em;text-transform:uppercase;margin-right:10px;height:50px}.joinrow .btn{flex:1 1 auto;margin-bottom:0;height:50px}
+.msg{font-size:13px;line-height:1.5;color:var(--dim);min-height:20px;margin:10px 0 14px}
+.codebox{text-align:center;padding:14px 12px 6px;border:1px solid var(--line);border-radius:12px;margin-bottom:14px}.codebox small{display:block;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim)}.codebox b{display:block;font-size:44px;font-weight:300;letter-spacing:.34em;padding-left:.34em;color:#fff;margin:2px 0 4px}
+#lb-link{font-size:11.5px;color:var(--dim);word-break:break-all;user-select:text;-webkit-user-select:text;margin-bottom:10px}
+.plist{margin-bottom:4px}.btn:disabled{opacity:.55;cursor:default;transform:none;border-color:var(--line)}
+#wtag{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--go);margin-top:2px}#wtag:empty{display:none}
 #tr{position:absolute;right:calc(22px + var(--sr));top:calc(20px + var(--st));padding:11px 16px;text-align:right;min-width:170px}
 #alt{font-size:26px;font-weight:700}#alt span{font-size:13px;font-weight:500;color:var(--dim);margin-left:4px}
 #best{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);margin-top:2px}
@@ -149,7 +169,9 @@ body.touch .row input[type=range]{height:30px}
 @media (max-height:520px){
 #tl{top:calc(10px + var(--st));padding:8px 12px 9px;min-width:150px}#flux{font-size:22px}#flux i{font-size:17px}#bagrow{margin-top:4px;font-size:10.5px}
 #tc{top:calc(10px + var(--st));padding:6px 12px 8px;width:30vw;max-width:270px}#tc small{font-size:9.5px}#lvltxt{font-size:11px;margin-top:4px}
-#tr{top:calc(10px + var(--st));padding:7px 12px;min-width:104px}#alt{font-size:20px}#best{font-size:9.5px}
+#tr{top:calc(10px + var(--st));padding:7px 12px;min-width:104px}#alt{font-size:20px}#best{font-size:9.5px}#wtag{font-size:9.5px}
+#race{top:calc(10px + var(--st));padding:6px 10px 5px;min-width:150px;max-width:210px}#race .prow{font-size:11px;padding:2px 0}#count{top:46vh;font-size:54px}.codebox b{font-size:30px}.codebox{padding:8px 10px 2px;margin-bottom:8px}#lobby .lead{display:none}.joinrow input,.joinrow .btn{height:40px}#lobby input{padding:8px 12px;font-size:15px}.msg{margin:6px 0 8px}
+#boss{top:calc(70px + var(--st));padding:5px 12px 6px;width:30vw;max-width:270px}#boss small{font-size:9.5px}#bosst{font-size:10.5px;margin-top:3px}
 #toasts{top:calc(86px + var(--st))}.toast{font-size:12.5px;padding:6px 10px}
 #sub{font-size:14.5px;bottom:4vh}#chapter{top:17vh}#chapter h2{font-size:5vw;font-size:clamp(26px,5vw,44px);margin:6px 0}#chapter p{font-size:13px}
 #prompt{font-size:14px;padding:8px 14px;bottom:30vh}.plabel{font-size:12px}
@@ -165,7 +187,10 @@ body.touch .row input[type=range]{height:30px}
 <div class="layer hidden" id="hud">
   <div class="card fadeable" id="tl"><div id="flux"><i>◈</i><span id="fluxn">0</span></div><div id="bagrow"><span>Sac</span><b id="bagn">0 / 12</b></div><div id="bagbar"><i></i></div></div>
   <div class="card fadeable" id="tc"><small id="lvlname">Balise éteinte</small><div id="lvlbar"><i></i></div><div id="lvltxt"></div></div>
-  <div class="card fadeable" id="tr"><div id="alt">0<span>m</span></div><div id="best">Record 0 m</div></div>
+  <div class="card fadeable" id="tr"><div id="alt">0<span>m</span></div><div id="best">Record 0 m</div><div id="wtag"></div></div>
+  <div class="card fadeable plist" id="race"></div>
+  <div id="count"></div>
+  <div class="card fadeable" id="boss"><small id="bossn"></small><div id="bossbar"><i></i></div><div id="bosst"></div></div>
   <div class="fadeable" id="objective"></div>
   <div class="fadeable" id="cross"><svg viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="22"/><circle class="fg" cx="32" cy="32" r="22" stroke-dasharray="138.2" stroke-dashoffset="0"/></svg><div class="mark"></div><div class="dot"></div></div>
   <div class="fadeable" id="tname"></div>
@@ -192,6 +217,7 @@ body.touch .row input[type=range]{height:30px}
   <p class="pitch">La Balise des Veilleurs est éteinte depuis quatre cents ans. Récoltez la lumière, rendez-la, et montez jusqu'au Phare.</p>
   <button class="btn primary hidden" id="b-continue">Continuer <small id="continue-info"></small></button>
   <button class="btn" id="b-new">Nouvelle partie</button>
+  <button class="btn" id="b-multi">Multijoueur <small>course en ligne</small></button>
   <button class="btn" id="b-opt">Options</button>
   <div class="credits">Modèles et sons libres de droit (CC0) : Kenney, Quaternius. Moteur : three.js (MIT).<br>Clavier et souris, ou écran tactile. Sauvegarde automatique dans ce navigateur.</div>
 </div></div>
@@ -235,11 +261,38 @@ body.touch .row input[type=range]{height:30px}
 
 <div class="screen panelwrap" id="term"><div class="panel card"><h2></h2><p></p><button class="btn sm primary" id="b-tclose">Fermer <small style="float:none;margin-left:8px">E</small></button></div></div>
 
+<div class="screen panelwrap" id="lobby"><div class="panel card">
+  <h2>Multijoueur</h2>
+  <div id="lb-join">
+    <p class="lead">Une course jusqu'au Phare, sur un archipel tiré au hasard à chaque manche. Le premier arrivé marque le plus de points. Ils sont gardés pour la course suivante.</p>
+    <label class="fld"><span>Pseudo</span><input id="lb-name" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Votre pseudo"></label>
+    <button class="btn primary" id="lb-create">Créer un salon</button>
+    <div class="joinrow"><input id="lb-code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE"><button class="btn" id="lb-go">Rejoindre un salon</button></div>
+    <div class="msg" id="lb-err"></div>
+    <button class="btn sm" id="lb-back">Retour</button>
+  </div>
+  <div id="lb-room" class="hidden">
+    <div class="codebox"><small>Code du salon</small><b id="lb-shown"></b><div id="lb-link"></div><button class="btn sm" id="lb-copy">Copier le lien</button></div>
+    <div class="plist" id="lb-list"></div>
+    <div class="msg" id="lb-status"></div>
+    <button class="btn primary" id="lb-start">Lancer la course</button>
+    <button class="btn sm" id="lb-leave">Quitter le salon</button>
+  </div>
+</div></div>
+
+<div class="screen panelwrap" id="results"><div class="panel card">
+  <h2>Arrivée</h2>
+  <div class="plist" id="rs-list"></div>
+  <p class="msg" id="rs-note"></p>
+  <button class="btn primary" id="rs-back">Retour au salon</button>
+</div></div>
+
 <div class="screen panelwrap" id="ending"><div class="panel card">
-  <h2>Le Phare est rallumé</h2>
+  <h2 id="e-title">Le Phare est rallumé</h2>
   <p>La lumière récoltée est rendue au ciel. Ce que le Dominion avait rayé de la carte redevient visible.</p>
+  <p>Un Passage s'est ouvert au pied du Phare. Il mène à un autre archipel, tiré au hasard : îles nouvelles, cristaux plus denses, éclats mieux payés, un Phare plus cher à rallumer.</p>
   <div class="stats"><div><b id="e-time"></b>Temps de jeu</div><div><b id="e-cry"></b>Cristaux brisés</div><div><b id="e-best"></b>Altitude maximale</div><div><b id="e-falls"></b>Rappels de la Balise</div></div>
-  <button class="btn primary" id="b-econt">Continuer à explorer</button>
+  <button class="btn primary" id="b-econt">Continuer</button>
 </div></div>
 
 <div id="rotate"><svg viewBox="0 0 48 48"><rect x="6" y="18" width="36" height="20" rx="3"/><path d="M14 10a14 14 0 0 1 20 0"/><path d="M34 4v6h-6"/></svg><div>Tournez votre téléphone à l'horizontale pour jouer.</div></div>

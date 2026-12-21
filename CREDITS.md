@@ -1,6 +1,6 @@
 # LUMEN — Ascension : crédits et licences
 
-Le jeu tient dans un seul fichier (`dist/index.html`, ou `docs/index.html` pour la version en ligne). Il n'appelle aucun serveur : le code, les modèles, les sons et la texture y sont embarqués.
+Le jeu tient dans un seul fichier (`dist/index.html`, ou `docs/index.html` pour la version en ligne). Le code, les modèles, les sons et la texture y sont embarqués. En solo il n'appelle aucun serveur ; le multijoueur, lui, joint des services tiers (voir plus bas).
 
 ## Assets (tous CC0 1.0, domaine public)
 
@@ -13,7 +13,16 @@ Le CC0 n'impose pas de crédit ; il est donné quand même.
 ## Code
 
 - **three.js** r187, licence MIT (moteur de rendu, chargeur glTF, post-traitement).
+- **@noble/secp256k1** 3.3.0 (Paul Miller), licence MIT : signatures de Schnorr des messages de mise en relation.
+- La liste des relais par défaut et le principe de la mise en relation (messages Nostr éphémères, puis WebRTC) viennent de la bibliothèque **Trystero** (Dan Motzenbecker, MIT). Son code n'est pas embarqué.
 - Tout le reste (`src/`) est écrit pour ce projet.
+
+## Services tiers joints par le multijoueur
+
+- Relais Nostr publics : relay.primal.net, relay.snort.social, relay.nostr.net, yabu.me, relay.ditto.pub, nostr-pub.wellorder.net, relay.mostro.network, nostr-01.yakihonne.com. Ils transportent la poignée de main chiffrée, rien d'autre.
+- Serveurs STUN de Google et de Cloudflare : ils indiquent à chaque navigateur son adresse publique pour la liaison directe.
+
+Ces services sont gratuits, tenus par des tiers et sans engagement de leur part. Les outils d'essai utilisent en plus `ws` (MIT) et `nostr-tools` (Unlicense), non embarqués dans le jeu.
 
 ## Ce qui est généré à l'exécution
 
@@ -30,4 +39,4 @@ npm install        # three, esbuild, gltf-transform, sharp (voir package.json)
 node build.mjs     # produit dist/index.html (autonome) et docs/ (version en ligne)
 ```
 
-Essais sans tête (Chrome + Playwright, serveur local sur le port 8123) : `node tools/t1.mjs loop|paths|gate|menus|audio|feel|views|bob`, et `MOBILE=1 node tools/t1.mjs mobile` pour l'écran tactile.
+Essais sans tête (Chrome + Playwright, serveur local sur le port 8123) : `node tools/t1.mjs loop|paths|gate|menus|audio|feel|views|bob|boss`, `MOBILE=1 node tools/t1.mjs mobile` pour l'écran tactile, `node tools/multi_test.mjs` pour le multijoueur.

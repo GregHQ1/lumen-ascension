@@ -32,12 +32,15 @@ export default async (page, shot, logs) => {
   // 4. Chute : rappel par la Balise, sac intact
   out('chute', await ev(() => { const L = window.__LUMEN, g = L.game, S = L.save.data, p = L.player; S.bag = [3, 0, 0, 0, 0]; window.tp(200, 5, 200); let n = 0; while (n < 900 && !(g.rescue === 0 && p.grounded)) { L.step(1 / 60, 1); n++; } return { frames: n, pos: p.pos.toArray().map(v => +v.toFixed(1)), bag: g.bagCount(), falls: S.stats.falls }; }));
   // 5. Phare
-  out('phare', await ev(() => { const L = window.__LUMEN, g = L.game, S = L.save.data, isl = L.world.byId('S'); S.flux = 45000; window.tp(isl.x + 5, isl.y + 0.05, isl.z + 1); window.face(isl.x, isl.z); L.step(1 / 60, 3); const pr = document.getElementById('prompt').textContent; window.press('interact'); L.step(1 / 60, 90); return { pr, phare: S.phare, flux: S.flux }; }));
+  // Le Verrou de Vehl tient le Phare éteint : son combat est joué par « boss », ici on le tient pour vaincu.
+  out('phare', await ev(() => { const L = window.__LUMEN, g = L.game, S = L.save.data, isl = L.world.byId('S'); S.flux = 45000; S.boss.S = 1; g.bosses.load(); window.tp(isl.x + 5, isl.y + 0.05, isl.z + 1); window.face(isl.x, isl.z); L.step(1 / 60, 3); const pr = document.getElementById('prompt').textContent; window.press('interact'); L.step(1 / 60, 90); return { pr, phare: S.phare, flux: S.flux }; }));
   await ev(() => { const L = window.__LUMEN, isl = L.world.byId('S'); window.tp(isl.x + 11, isl.y + 0.05, isl.z + 6); window.face(isl.x, isl.z); L.player.pitch = 0.5; L.step(1 / 60, 30); });
   await shot('l4_phare');
   out('fin', await ev(() => { const L = window.__LUMEN; L.step(1 / 60, 560); return { modal: L.ui.modal, time: document.getElementById('e-time').textContent, cry: document.getElementById('e-cry').textContent }; }));
   await shot('l5_ending');
   // 6. Sauvegarde : écrire, relire, exporter, importer
-  out('sauvegarde', await ev(() => { const L = window.__LUMEN, S = L.save.data; L.ui.closeModal(); L.step(1 / 60, 320); const raw = JSON.parse(localStorage.getItem('lumen-ascension.sauvegarde.v1')); const txt = L.save.exportText(); const before = { flux: S.flux, tool: S.tool, up: S.up, level: S.level, phare: S.phare, pos: S.pos };
+  await page.waitForTimeout(150); // le navigateur rend la souris à l'ouverture de la fenêtre : on le laisse faire avant de la refermer
+  await page.click('#b-econt'); await page.waitForTimeout(150);
+  out('sauvegarde', await ev(() => { const L = window.__LUMEN, S = L.save.data; if (L.state === 'pause') L.resume(); L.step(1 / 60, 320); const raw = JSON.parse(localStorage.getItem('lumen-ascension.sauvegarde.v1')); const txt = L.save.exportText(); const before = { flux: S.flux, tool: S.tool, up: S.up, level: S.level, phare: S.phare, pos: S.pos };
     L.save.reset(); L.save.importText(txt); const after = L.save.data; return { rawFlux: raw.flux, rawPos: raw.pos, date: raw.date, same: JSON.stringify(before) === JSON.stringify({ flux: after.flux, tool: after.tool, up: after.up, level: after.level, phare: after.phare, pos: after.pos }), bytes: txt.length }; }));
 };

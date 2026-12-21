@@ -5,34 +5,8 @@
 // Ce n'est pas un vrai Chrome 74 : son moteur de rendu, sa puce graphique et sa mémoire ne sont pas imités.
 // Usage : node tools/vieux_test.mjs [page]   (page dans dist/ ou docs/, par défaut docs/index.html) ; serveur local sur le port 8123.
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
+import { retire, cssAncien } from './vieux_retire.mjs';
 const page0 = process.argv[2] || 'docs/index.html';
-
-const retire = () => {
-  for (const n of ['WeakRef', 'FinalizationRegistry', 'structuredClone', 'AggregateError', 'speechSynthesis', 'SpeechSynthesisUtterance', 'reportError', 'Float16Array', 'VideoFrame', 'ImageDecoder', 'scheduler', 'navigation']) { try { delete window[n]; if (n in window) Object.defineProperty(window, n, { value: undefined, configurable: true }); } catch (e) { } }
-  const del = (o, ks) => { for (const k of ks) { try { delete o[k]; } catch (e) { } } };
-  del(Array.prototype, ['at', 'findLast', 'findLastIndex', 'toSorted', 'toReversed', 'toSpliced', 'with']);
-  del(Object.getPrototypeOf(Int8Array.prototype), ['at', 'findLast', 'findLastIndex', 'toSorted', 'toReversed', 'with']);
-  del(String.prototype, ['at', 'replaceAll', 'isWellFormed', 'toWellFormed']);
-  del(Object, ['hasOwn', 'groupBy']); del(Promise, ['allSettled', 'any', 'withResolvers', 'try']); del(Array, ['fromAsync']); del(Map, ['groupBy']);
-  del(Blob.prototype, ['text', 'arrayBuffer', 'stream']); del(Element.prototype, ['replaceChildren', 'checkVisibility']); del(Crypto.prototype, ['randomUUID']);
-  del(Set.prototype, ['union', 'intersection', 'difference', 'symmetricDifference', 'isSubsetOf', 'isSupersetOf', 'isDisjointFrom']);
-  del(AbortSignal, ['timeout', 'any']); del(Navigator.prototype, ['wakeLock', 'userAgentData', 'gpu', 'xr']); del(Math, ['f16round', 'sumPrecise']);
-  Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 1, configurable: true });
-};
-
-// CSS : chaque bloc de déclarations perd ce que Chrome 74 ignore ; une règle dont le sélecteur lui est inconnu disparaît en entier.
-const cssAncien = css => css.replace(/([^{}]+)\{([^{}]*)\}/g, (all, sel, body) => {
-  if (/:focus-visible|:is\(|:where\(|:has\(/.test(sel)) return '';
-  const grid = /display:\s*(inline-)?grid/.test(body);
-  const kept = body.split(';').filter(d => {
-    const i = d.indexOf(':'); if (i < 0) return true;
-    const prop = d.slice(0, i).trim(), val = d.slice(i + 1);
-    if (/^(inset|aspect-ratio|accent-color|backdrop-filter|-webkit-backdrop-filter|inset-inline|inset-block)$/.test(prop)) return false;
-    if (/^(gap|row-gap|column-gap)$/.test(prop) && !grid) return false;
-    return !/(^|[^\w-])(min|max|clamp)\(/.test(val);
-  });
-  return sel + '{' + kept.join(';') + '}';
-});
 
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: 800, height: 399 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1.5, userAgent: 'Mozilla/5.0 (Linux; Android 10; tablette Build/QD4A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/74.0.3729.186 Mobile Safari/537.36' });
@@ -60,6 +34,17 @@ if (etat.pret) {
   await page.waitForTimeout(600); await shot('pause');
   await page.click('#b-popt'); await page.waitForTimeout(600); await shot('options');
   console.log('partie :', JSON.stringify(r1), JSON.stringify(r2));
+}
+if (etat.pret) {
+  // Gardiens, archipel tiré au hasard, signatures et salon multijoueur : le code ajouté doit lui aussi tourner sans les fonctions récentes.
+  await page.click('#b-oback'); await page.click('#b-resume'); await page.waitForTimeout(400);
+  const r3 = await page.evaluate(() => { const L = window.__LUMEN, g = L.game; const a = { gardiens: g.bosses.list.length, cle: L.world.spec.key }; g.advance(); L.ensureWorld(L.specOf(L.save.data)); g.resync(); return { ...a, cle2: L.world.spec.key, nom2: L.world.spec.name, gardiens2: g.bosses.list.length, cristaux2: g.crystals.length }; });
+  await page.waitForTimeout(2500); await shot('archipel2');
+  const r4 = await page.evaluate(() => window.__LUMEN.multi.selfTest().then(r => r, e => ({ erreur: String(e && e.message || e) })));
+  await page.evaluate(() => window.__LUMEN.toTitle()); await page.waitForTimeout(500);
+  await page.tap('#b-multi'); await page.waitForTimeout(500); await shot('salon_entree');
+  const r5 = await page.evaluate(() => { const p = document.querySelector('#lobby .panel'), r = p.getBoundingClientRect(); return { ecran: [innerWidth, innerHeight], panneau: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], contenu: p.scrollHeight, visible: p.clientHeight }; });
+  console.log('ajouts :', JSON.stringify(r3), '| signatures :', JSON.stringify(r4), '| salon :', JSON.stringify(r5));
 }
 console.log(errs.length ? errs.join('\n') : 'aucune erreur');
 await browser.close();

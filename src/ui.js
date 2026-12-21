@@ -1,5 +1,6 @@
 // Interface : HUD, étiquettes des étals, menus, options, sauvegarde. Tout le texte est en français.
 import { fmt, FLUX, clamp } from './data.js';
+import { roman } from './world.js';
 
 const $ = id => document.getElementById(id);
 
@@ -9,14 +10,15 @@ export const DEFAULT_OPTS = { music: 0.6, sfx: 0.8, voice: 0.9, res: 1, quality:
 export class Save {
   // Premier lancement sur un appareil tactile : qualité moyenne, ou basse d'emblée s'il a 2 Go de mémoire ou moins ; le jeu ajuste ensuite seul (auto).
   constructor() { this.mem = {}; this.data = this.fresh(); this.opts = { ...DEFAULT_OPTS }; try { const o = this.get(OKEY); if (o) Object.assign(this.opts, JSON.parse(o)); else if (typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches) { this.opts.quality = navigator.deviceMemory && navigator.deviceMemory <= 2 ? 'low' : 'medium'; this.opts.auto = true; } } catch (e) { } }
-  fresh() { return { v: 1, flux: 0, sold: 0, bag: [0, 0, 0, 0, 0], tool: 1, up: { sac: 0, aimant: 0, bottes: 0, dash: 0 }, level: 0, phare: false, best: 0, seen: {}, pos: null, yaw: 0, play: 0, stats: { crystals: 0, falls: 0 }, date: null }; }
+  fresh() { return { v: 1, flux: 0, sold: 0, bag: [0, 0, 0, 0, 0], tool: 1, up: { sac: 0, aimant: 0, bottes: 0, dash: 0, forge: 0 }, level: 0, phare: false, world: 1, seed: 0, boss: {}, perk: {}, best: 0, seen: {}, pos: null, yaw: 0, play: 0, stats: { crystals: 0, falls: 0 }, date: null }; }
   get(k) { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch (e) { } return this.mem[k] || null; }
   set(k, v) { this.mem[k] = v; try { localStorage.setItem(k, v); } catch (e) { } }
   has() { return !!this.get(KEY); }
-  merge(d) { const f = this.fresh(); Object.assign(f, d); f.up = Object.assign(this.fresh().up, d.up || {}); f.stats = Object.assign(this.fresh().stats, d.stats || {}); f.seen = d.seen || {}; if (!Array.isArray(f.bag) || f.bag.length !== 5) f.bag = [0, 0, 0, 0, 0]; return f; }
+  merge(d) { const f = this.fresh(); Object.assign(f, d); f.up = Object.assign(this.fresh().up, d.up || {}); f.stats = Object.assign(this.fresh().stats, d.stats || {}); f.seen = d.seen || {}; f.boss = Object.assign({}, d.boss); f.perk = Object.assign({}, d.perk); if (!(f.world >= 1)) f.world = 1; if (!Array.isArray(f.bag) || f.bag.length !== 5) f.bag = [0, 0, 0, 0, 0]; return f; }
   load() { try { const raw = this.get(KEY); if (!raw) return false; this.data = this.merge(JSON.parse(raw)); return true; } catch (e) { return false; } }
   peek() { try { return JSON.parse(this.get(KEY)); } catch (e) { return null; } }
-  write() { this.data.date = new Date().toISOString(); this.set(KEY, JSON.stringify(this.data)); this.onWrite && this.onWrite(); }
+  // locked : pendant une course en ligne, la partie en cours est mise de côté et rien ne s'écrit.
+  write() { if (this.locked) return; this.data.date = new Date().toISOString(); this.set(KEY, JSON.stringify(this.data)); this.onWrite && this.onWrite(); }
   writeOpts() { this.set(OKEY, JSON.stringify(this.opts)); }
   reset() { this.data = this.fresh(); }
   exportText() { return JSON.stringify({ jeu: 'LUMEN — Ascension', sauvegarde: this.data, options: this.opts }, null, 2); }
@@ -26,7 +28,7 @@ export class Save {
 export class UI {
   constructor(save, audio) {
     this.save = save; this.audio = audio; this.modal = null; this.toastKeys = {}; this.cb = {};
-    this.el = { hud: $('hud'), flux: $('fluxn'), fluxBox: $('flux'), bagn: $('bagn'), bagbar: $('bagbar').firstElementChild, tl: $('tl'), alt: $('alt'), best: $('best'), obj: $('objective'), cross: $('cross'), fg: document.querySelector('#cross .fg'), mark: document.querySelector('#cross .mark'), tname: $('tname'), prompt: $('prompt'), sub: $('sub'), toasts: $('toasts'), chapter: $('chapter'), hint: $('hint'), savemark: $('savemark'), labels: $('labels'), flash: $('flash'), fade: $('fade'), lvlname: $('lvlname'), lvlbar: $('lvlbar').firstElementChild, lvltxt: $('lvltxt') };
+    this.el = { hud: $('hud'), flux: $('fluxn'), fluxBox: $('flux'), bagn: $('bagn'), bagbar: $('bagbar').firstElementChild, tl: $('tl'), alt: $('alt'), best: $('best'), obj: $('objective'), cross: $('cross'), fg: document.querySelector('#cross .fg'), mark: document.querySelector('#cross .mark'), tname: $('tname'), prompt: $('prompt'), sub: $('sub'), toasts: $('toasts'), chapter: $('chapter'), hint: $('hint'), savemark: $('savemark'), labels: $('labels'), flash: $('flash'), fade: $('fade'), lvlname: $('lvlname'), lvlbar: $('lvlbar').firstElementChild, lvltxt: $('lvltxt'), boss: $('boss'), bossn: $('bossn'), bossbar: $('bossbar').firstElementChild, bosst: $('bosst'), wtag: $('wtag') };
     this.fluxShown = 0; this.fluxTarget = 0; this.promptHtml = null;
     document.querySelectorAll('.btn,.tog').forEach(b => { b.addEventListener('mouseenter', () => audio.play('ui', { vol: 0.25, rate: 1.4, jitter: 0.02 })); b.addEventListener('click', () => audio.play('confirm', { vol: 0.4, rate: 1.1 })); });
     this.bindOptions(); this.bindSave();
@@ -42,8 +44,10 @@ export class UI {
   setHint(keys) { this.el.hint.innerHTML = `<kbd>${keys}</kbd> se déplacer &nbsp; <kbd>Espace</kbd> sauter &nbsp; <kbd>Maj</kbd> courir<br><kbd>Clic</kbd> récolter (maintenir) &nbsp; <kbd>E</kbd> interagir &nbsp; <kbd>Échap</kbd> pause`; this.el.hint.style.opacity = 1; clearTimeout(this.hintT); this.hintT = setTimeout(() => { this.el.hint.style.opacity = 0.0; }, 26000); }
 
   hud(h) {
+    const tag = h.race ? 'Course' : h.world > 1 ? 'Archipel ' + roman(h.world) : ''; if (tag !== this.tagShown) { this.tagShown = tag; this.el.wtag.textContent = tag; }
     this.fluxTarget = h.flux; const full = h.bag >= h.cap; this.el.bagn.textContent = `${h.bag} / ${h.cap}`; this.el.bagbar.style.width = clamp(h.bag / h.cap * 100, 0, 100) + '%'; this.el.tl.classList.toggle('full', full);
-    if (h.phare) { this.el.lvlname.textContent = 'Phare rallumé'; this.el.lvlbar.style.width = '100%'; this.el.lvltxt.textContent = `${fmt(h.sold)} ${FLUX} rendus au ciel`; }
+    if (h.race) { this.el.lvlname.textContent = 'Course'; this.el.lvlbar.style.width = clamp(h.alt / (h.goal || 90) * 100, 0, 100) + '%'; this.el.lvltxt.textContent = h.raceTxt || 'Le premier au Phare l\u2019emporte'; }
+    else if (h.phare) { this.el.lvlname.textContent = 'Phare rallumé'; this.el.lvlbar.style.width = '100%'; this.el.lvltxt.textContent = `${fmt(h.sold)} ${FLUX} rendus au ciel`; }
     else if (h.next === null) { this.el.lvlname.textContent = `Balise — palier ${h.level}`; this.el.lvlbar.style.width = '100%'; this.el.lvltxt.textContent = 'Dernier palier atteint : montez au Phare'; }
     else { this.el.lvlname.textContent = h.level ? `Balise — palier ${h.level}` : (h.sold ? 'Balise réveillée' : 'Balise éteinte'); this.el.lvlbar.style.width = clamp((h.sold - h.prev) / (h.next - h.prev) * 100, 0, 100) + '%'; this.el.lvltxt.textContent = `${fmt(h.sold)} / ${fmt(h.next)} ${FLUX} vendus`; }
   }
@@ -53,6 +57,8 @@ export class UI {
     if (this.subT > 0) { this.subT -= dt; if (this.subT <= 0) this.el.sub.classList.remove('on'); }
     if (this.chapT > 0) { this.chapT -= dt; if (this.chapT <= 0) this.el.chapter.classList.remove('on'); }
   }
+  // Barre du Gardien en cours de combat.
+  boss(b) { const k = b ? b.name + '|' + Math.round(b.frac * 200) + '|' + b.note : ''; if (k === this.bossKey) return; this.bossKey = k; this.el.boss.classList.toggle('on', !!b); if (!b) return; this.el.bossn.textContent = b.name; this.el.bossbar.style.width = clamp(b.frac * 100, 0, 100) + '%'; this.el.bosst.textContent = b.note; }
   bump(what) { const e = what === 'bag' ? this.el.bagn : this.el.fluxBox; e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); }
   objective(t) { if (this.el.obj.textContent !== t) this.el.obj.textContent = t; }
   target(t) {
@@ -80,7 +86,7 @@ export class UI {
   placeLabel(el, x, y, scale, visible, near) { if (!visible) { if (el._v !== false) { el._v = false; el.classList.add('off'); } return; } if (el._v !== true) { el._v = true; el.classList.remove('off'); } if (el._n !== near) { el._n = near; el.classList.toggle('near', near); } el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%) scale(${scale.toFixed(3)})`; }
 
   terminal(title, text) { $('term').querySelector('h2').textContent = title; $('term').querySelector('p').textContent = text; this.openModal('term'); }
-  ending(s) { const m = Math.floor(s.time / 60), sec = Math.floor(s.time % 60); $('e-time').textContent = `${m} min ${String(sec).padStart(2, '0')}`; $('e-cry').textContent = fmt(s.crystals); $('e-best').textContent = Math.round(s.best) + ' m'; $('e-falls').textContent = s.falls; this.openModal('ending'); }
+  ending(s) { const m = Math.floor(s.time / 60), sec = Math.floor(s.time % 60); $('e-time').textContent = `${m} min ${String(sec).padStart(2, '0')}`; $('e-cry').textContent = fmt(s.crystals); $('e-best').textContent = Math.round(s.best) + ' m'; $('e-falls').textContent = s.falls; $('e-title').textContent = s.world > 1 ? 'Phare rallumé — archipel ' + roman(s.world) : 'Le Phare est rallumé'; this.openModal('ending'); }
   openModal(id) { this.modal = id; this.screen(id); this.cb.modal && this.cb.modal(true); }
   closeModal() { if (!this.modal) return; this.modal = null; this.screen(null); this.cb.modal && this.cb.modal(false); }
 

@@ -1,7 +1,12 @@
 // Un robot parcourt chaque chemin de plateformes avec les seules commandes du joueur : vérifie que tout est franchissable.
+// GRAINES=3,8,21 : même contrôle sur des archipels tirés de ces graines (ceux qui suivent un Passage, et ceux des courses).
 export default async (page, shot, logs) => {
-  const res = await page.evaluate(() => {
-    const L = window.__LUMEN, p = L.player, inp = L.input, W = L.world; L.play(true); L.step(1 / 60, 10); const S = L.save.data; const out = [];
+  const seeds = process.env.GRAINES ? process.env.GRAINES.split(',').map(Number) : [null]; let bad = 0;
+  for (const seed of seeds) {
+  const res = await page.evaluate(seed => {
+    const L = window.__LUMEN, p = L.player, inp = L.input, W = L.world; L.play(true); const S = L.save.data; const out = [];
+    if (seed !== null) { const sp = L.worldSpec(2, seed); L.ensureWorld(sp); L.game.resync(); out.push(`graine ${seed} -> ${sp.seed} : ${sp.name}, ${W.boxes.length} plateformes, sommet à ${W.byId('S').y} m`); }
+    L.step(1 / 60, 10);
     const center = t => t.id ? null : { x: (t.min.x + t.max.x) / 2, y: t.max.y, z: (t.min.z + t.max.z) / 2 };
     const hop = (target, tp, kind) => { // target : boîte ou { isl, pt }
       let n = 0, usedDouble = false, usedDash = false, jumped = false; inp.keys.add('ShiftLeft'); const c0 = target.isl ? target.pt : center(target), start = { y: p.pos.y, d: Math.hypot(c0.x - p.pos.x, c0.z - p.pos.z) };
@@ -45,6 +50,9 @@ export default async (page, shot, logs) => {
       out.push(`${path.a}>${path.b} ${path.kind} plats=${path.plats.length} pas=${path.step.toFixed(1)} montée=${path.rise.toFixed(2)} essais=${tries} ${fails === tries ? 'ECHEC' : 'ok'} [${steps.join(',')}]`);
     }
     return out;
-  });
-  console.log(res.join('\n'));
+  }, seed);
+  bad += res.filter(l => l.includes('ECHEC')).length; console.log(seeds.length > 6 ? res.filter(l => l.includes('graine') || l.includes('ECHEC') || / essais=[23] /.test(l)).join('\n') : res.join('\n'));
+  if (seed !== null && seeds.length <= 3) await shot('monde_' + seed);
+  }
+  console.log(`${seeds.length} archipel(s) contrôlé(s), ${bad} chemin(s) en échec`);
 };

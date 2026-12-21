@@ -7,13 +7,14 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { loadAll, models, spawn } from './assets.js';
 import { AudioSys } from './audio.js';
-import { buildWorld, SUN_DIR } from './world.js';
+import { buildWorld, worldSpec, roman, SUN_DIR } from './world.js';
 import { Player } from './player.js';
 import { Particles, Rings, makeMotes } from './fx.js';
 import { Game } from './game.js';
 import { Save, UI } from './ui.js';
 import { setupTouch } from './touch.js';
-import { clamp, damp, fmt, FLUX } from './data.js';
+import { setupMulti } from './multi.js';
+import { clamp, damp, fmt, FLUX, LINES } from './data.js';
 
 const $ = id => document.getElementById(id);
 const TEST = /[?&]test\b/.test(location.search);
@@ -44,7 +45,8 @@ class Input {
     addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('mousemove', e => { if (!this.enabled) return; if (this.locked || e.target === canvas) { this.accX += e.movementX || 0; this.accY += e.movementY || 0; } });
-    document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = document.pointerLockElement === canvas; if (was && !this.locked) { this.fire = false; this.onUnlock && this.onUnlock(); } });
+    document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = document.pointerLockElement === canvas; if (this.locked && !this.enabled) { this.unlock(); return; } // capture accordée après un retour au menu : on la rend
+      if (was && !this.locked) { this.fire = false; this.onUnlock && this.onUnlock(); } });
     document.addEventListener('pointerlockerror', () => { this.locked = false; });
   }
   edge(n) { this.edges[n] = performance.now(); }
@@ -95,12 +97,15 @@ async function boot() {
   const camera = new THREE.PerspectiveCamera(opts.fov, 1, 0.12, 2200), vmCam = new THREE.PerspectiveCamera(52, 1, 0.02, 12);
   camera.rotation.order = 'YXZ';
   const world = buildWorld(scene, Q0);
+  save.load();
+  // L'archipel affiché est celui de la partie enregistrée : le premier, ou un archipel tiré d'une graine après un Passage.
+  const specOf = S => worldSpec(S.world || 1, S.seed || 0);
+  world.load(specOf(save.data));
   const input = new Input(canvas);
   const hooks = {};
   const player = new Player(world, input, hooks);
   const particles = new Particles(scene, 3200), rings = new Rings(scene, 10), motes = makeMotes(scene, Q0.motes);
-  save.load();
-  const game = new Game({ scene, vmScene, camera, world, player, audio, ui, particles, rings, save, sunDir: SUN_DIR });
+  const game = new Game({ scene, vmScene, camera, world, player, audio, ui, particles, rings, save, sunDir: SUN_DIR, lite: opts.quality === 'low' });
   game.build(); game.ring = 0; game.rescue = 0; game.endT = 0;
   Object.assign(hooks, { onJump: n => game.onJump(n), onLand: (a, b, c) => game.onLand(a, b, c), onStep: () => game.onStep(), onDash: () => game.onDash(), onFall: () => game.onFall() });
   ui.bootProgress(1);
@@ -180,12 +185,16 @@ async function boot() {
     if (Array.isArray(S.pos) && S.pos.length === 3 && S.pos.every(Number.isFinite)) { p = new THREE.Vector3(S.pos[0], S.pos[1] + 0.05, S.pos[2]); yaw = S.yaw || 0; }
     player.teleport(p, yaw); player.pitch = 0; player.acc = 0;
   }
-  function play(fresh) {
-    startAudio();
-    if (fresh) { save.reset(); save.write(); } else save.load();
-    game.resync(); placePlayer(); game.figure.visible = false; game.vm.pivot.visible = true;
+  function ensureWorld(spec) { if (world.spec.key === spec.key) return false; world.load(spec); game.loadWorld(); return true; }
+  // Entrée en jeu sur un archipel donné : la partie solo, ou une course en ligne.
+  function enter(spec) {
+    startAudio(); ensureWorld(spec); game.resync(); placePlayer(); game.figure.visible = false; game.vm.pivot.visible = true;
     state = 'play'; setPlaying(true); input.clear(); input.enabled = true; ui.screen(null); ui.showHud(true); audio.setMenu(false); input.lock();
     ui.setHint(layoutKeys); saveT = 0; perfT = 0; perfN = 0;
+  }
+  function play(fresh) {
+    if (fresh) { save.reset(); save.write(); } else save.load();
+    enter(specOf(save.data));
     if (fresh) { ui.chapter('', 'LUMEN', 'Dossier L-17 — Archipel des Veilleurs'); game.say('intro'); }
   }
   function writeSave() {
@@ -202,6 +211,9 @@ async function boot() {
   let layoutKeys = (navigator.language || '').toLowerCase().startsWith('fr') ? 'ZQSD' : 'WASD';
   try { if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then(m => { const k = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].map(c => (m.get(c) || '').toUpperCase()).join(''); if (k.length === 4) layoutKeys = k; }).catch(() => { }); } catch (e) { }
 
+  // Multijoueur : salon, course en ligne, avatars.
+  const multi = setupMulti({ game, world, save, ui, player, audio, scene, camera, worldSpec, specOf, ensureWorld, enter, toTitle, startAudio });
+
   // Écran tactile : manette, regard et boutons alimentent les mêmes entrées que le clavier et la souris.
   const touch = setupTouch(input, { pause: () => pause() });
   let dashShown = null;
@@ -215,16 +227,23 @@ async function boot() {
   $('b-resume').addEventListener('click', resume);
   $('b-save').addEventListener('click', () => ui.openSave());
   $('b-sback').addEventListener('click', () => ui.screen('pause'));
-  $('b-quit').addEventListener('click', () => { writeSave(); game.resync(); toTitle(); });
+  $('b-quit').addEventListener('click', () => { if (multi.racing() || multi.M.mode === 'results') { multi.abandon(); return; } writeSave(); game.resync(); toTitle(); });
   $('b-econt').addEventListener('click', () => ui.closeModal());
-  ui.on('imported', () => { game.resync(); placePlayer(); applyOptions(); applyQuality(); ui.syncOptions(); });
+  ui.on('imported', () => { ensureWorld(specOf(save.data)); game.resync(); placePlayer(); applyOptions(); applyQuality(); ui.syncOptions(); });
+  // Passage : fondu au blanc cassé, l'archipel suivant se construit pendant que l'écran est couvert, retour à la Balise.
+  let travel = 0, travelDone = false;
+  game.onGate = () => { if (travel > 0 || state !== 'play') return; travel = 1.6; travelDone = false; ui.fade(true); audio.whoosh({ dur: 1.4, f0: 200, f1: 4200, vol: 0.3 }); audio.chord([0, 7, 12, 16], { vol: 0.12, dur: 2.4, stagger: 0.1, base: 50 }); };
+  function nextWorld() {
+    game.advance(); ensureWorld(specOf(save.data)); game.resync(); placePlayer(); save.write();
+    ui.chapter('', 'ARCHIPEL ' + roman(save.data.world), world.spec.name.replace(/^Archipel /, '')); game.say('world2');
+  }
   // Fenêtres en jeu (terminal, fin) : la souris est rendue le temps de lire, puis reprise.
   let modalOpen = false;
   ui.on('modal', on => { modalOpen = on; if (on) { input.clear(); input.unlock(); } else if (state === 'play') { input.clear(); input.lock(); } });
   input.onUnlock = () => { if (state === 'play' && !modalOpen) pause(); };
   input.onKey = code => {
     if (code === 'Escape' || code === 'KeyP') {
-      if (ui.modal) ui.closeModal(); else if (ui.current === 'options') $('b-oback').click(); else if (ui.current === 'savepanel') ui.screen('pause'); else if (state === 'play') pause(); else if (state === 'pause' && code !== 'Escape') resume(); else if (state === 'pause') resume();
+      if (ui.modal === 'results') multi.back(); else if (ui.modal) ui.closeModal(); else if (ui.current === 'lobby') { if (!multi.active()) toTitle(); } else if (ui.current === 'options') $('b-oback').click(); else if (ui.current === 'savepanel') ui.screen('pause'); else if (state === 'play') pause(); else if (state === 'pause' && code !== 'Escape') resume(); else if (state === 'pause') resume();
     } else if ((code === 'KeyE' || code === 'Enter') && ui.modal === 'term') { input.edges.interact = 0; ui.closeModal(); }
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (state === 'play') pause(); else if (state === 'pause') writeSave(); } });
@@ -233,7 +252,7 @@ async function boot() {
   // ---------- Boucle ----------
   const eye = new THREE.Vector3(), look = new THREE.Vector3();
   function update(dt) {
-    input.frame();
+    input.frame(); multi.update(dt); // le réseau continue pendant la pause
     if (state === 'pause') return;
     t += dt;
     if (state === 'title') {
@@ -246,7 +265,8 @@ async function boot() {
     const sens = 0.0021 * opts.sens, turn = (input.key('ArrowRight') ? 1 : 0) - (input.key('ArrowLeft') ? 1 : 0);
     if (!ui.modal) { player.yaw -= input.lookDX * sens + turn * 2.4 * dt; player.pitch = clamp(player.pitch - input.lookDY * sens * (opts.invertY ? -1 : 1), -1.5, 1.5); }
     if (game.pitchReset) { game.pitchReset = false; player.pitch = 0; }
-    player.frozen = !!ui.modal || game.rescue > 0 && game.rescue < 0.5;
+    if (travel > 0) { travel -= dt; if (travel <= 0.8 && !travelDone) { travelDone = true; nextWorld(); } if (travel <= 0) { travel = 0; ui.fade(false); } }
+    player.frozen = !!ui.modal || travel > 0 || multi.frozen() || game.rescue > 0 && game.rescue < 0.5;
     world.update(dt, t, player.pos); player.update(dt);
     game.update(dt, t, input, true); particles.update(dt); rings.update(dt); motes.update(t, player.pos);
 
@@ -263,7 +283,7 @@ async function boot() {
     const fovT = opts.fov + game.fovKick + (player.sprinting && player.grounded ? 4 : 0) + (player.launched ? 9 : 0) + (player.dashT > 0 ? 6 : 0) + clamp((-player.vel.y - 18) * 0.25, 0, 8);
     view.fov = damp(view.fov, fovT, 9, dt); if (Math.abs(camera.fov - view.fov) > 0.01) { camera.fov = view.fov; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();
-    game.updateLabels(W, H); ui.frame(dt, Math.max(0, player.pos.y), save.data.best);
+    game.updateLabels(W, H); multi.labels(W, H); ui.frame(dt, Math.max(0, player.pos.y), save.data.best);
     if (dashShown !== player.canDash) { dashShown = player.canDash; document.body.classList.toggle('can-dash', !!player.canDash); }
 
     // Sauvegarde automatique toutes les cinq secondes.
@@ -290,8 +310,8 @@ async function boot() {
   // En pause, l'image est fixe : on ne la redessine que si la fenêtre ou un réglage a changé.
   function frame(now) { requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = Math.min(raw, 0.1); last = now; if (state === 'play') { fps.t += raw; fps.n++; if (fps.t >= 2) { fps.v = fps.n / fps.t; fps.t = 0; fps.n = 0; } } update(dt); if (state !== 'pause' || redraw > 0) { render(); if (redraw > 0) redraw--; } }
 
-  toTitle(); update(0.016); render(); ui.bootDone();
-  window.__LUMEN = { THREE, models, spawn, SAFE, composer: () => composer, game, player, world, ui, save, input, audio, renderer, camera, scene, particles, touch, view, get state() { return state; }, step(dt = 1 / 60, n = 1) { for (let i = 0; i < n; i++) update(dt); }, render, play, pause, resume, toTitle, writeSave, QUALITY };
+  toTitle(); update(0.016); render(); ui.bootDone(); multi.boot();
+  window.__LUMEN = { THREE, models, spawn, SAFE, worldSpec, ensureWorld, specOf, nextWorld, multi, composer: () => composer, game, player, world, ui, save, input, audio, renderer, camera, scene, particles, touch, view, get state() { return state; }, step(dt = 1 / 60, n = 1) { for (let i = 0; i < n; i++) update(dt); }, render, play, pause, resume, toTitle, writeSave, QUALITY };
   if (!TEST) requestAnimationFrame(frame);
 }
 
