@@ -19,7 +19,7 @@ Le CC0 n'impose pas de crédit ; il est donné quand même.
 
 ## Services tiers joints par le multijoueur
 
-- Relais Nostr publics : relay.primal.net, relay.snort.social, relay.nostr.net, yabu.me, relay.ditto.pub, nostr-pub.wellorder.net, relay.mostro.network, nostr-01.yakihonne.com. Ils transportent la poignée de main chiffrée, rien d'autre.
+- Relais Nostr publics : relay.primal.net, relay.snort.social, relay.nostr.net, yabu.me, relay.ditto.pub, relay.mostro.network, nostr-01.yakihonne.com. Ils transportent la poignée de main chiffrée, rien d'autre.
 - Serveurs STUN de Google et de Cloudflare : ils indiquent à chaque navigateur son adresse publique pour la liaison directe.
 
 Ces services sont gratuits, tenus par des tiers et sans engagement de leur part. Les outils d'essai utilisent en plus `ws` (MIT) et `nostr-tools` (Unlicense), non embarqués dans le jeu.

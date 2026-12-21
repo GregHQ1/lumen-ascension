@@ -4,8 +4,9 @@
 import { schnorr } from '@noble/secp256k1';
 
 const APP = 'lumen-ascension/1';
-// Relais publics : liste par défaut de la bibliothèque Trystero (MIT). Un relais qui refuse ou ne répond pas est écarté, les autres suffisent.
-export const RELAYS = ['wss://relay.primal.net', 'wss://relay.snort.social', 'wss://relay.nostr.net', 'wss://yabu.me', 'wss://relay.ditto.pub', 'wss://nostr-pub.wellorder.net', 'wss://relay.mostro.network', 'wss://nostr-01.yakihonne.com'];
+// Relais publics : liste par défaut de la bibliothèque Trystero (MIT), moins nostr-pub.wellorder.net, injoignable lors de l'essai du 21/12/2026.
+// Un relais qui refuse ou ne répond pas est écarté, les autres suffisent.
+export const RELAYS = ['wss://relay.primal.net', 'wss://relay.snort.social', 'wss://relay.nostr.net', 'wss://yabu.me', 'wss://relay.ditto.pub', 'wss://relay.mostro.network', 'wss://nostr-01.yakihonne.com'];
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
 
 const te = new TextEncoder(), td = new TextDecoder();
