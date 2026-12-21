@@ -10,7 +10,7 @@ export class Player {
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.yaw = 0; this.pitch = 0;
     this.grounded = false; this.coyote = 0; this.jumpBuf = 0; this.jumps = 0; this.dashT = 0; this.dashCd = 0; this.launched = false;
     this.ground = null; this.stepAcc = 0; this.airTime = 0; this.fallStart = 0; this.canDouble = false; this.canDash = false; this.canGlide = false; this.gliding = false;
-    this.acc = 0; this.gait = 0; this.stepSide = 1; this.frozen = false; this.dashDir = new THREE.Vector3(); this.speed = 0; this.landDip = 0; this.landVel = 0;
+    this.acc = 0; this.gait = 0; this.stepSide = 1; this.frozen = false; this.dashDir = new THREE.Vector3(); this.speed = 0; this.landDip = 0; this.landVel = 0; this.gravK = 1; // loi « Air léger » : gravité réduite
   }
   teleport(p, yaw) { this.pos.copy(p); this.vel.set(0, 0, 0); if (yaw !== undefined) this.yaw = yaw; this.grounded = false; this.launched = false; this.dashT = 0; }
   // Recul après un coup : court, et le joueur garde la main en l'air pour revenir sur l'île.
@@ -57,7 +57,7 @@ export class Player {
       if (this.launched && wl < 1e-3) { /* en vol lancé : on garde la trajectoire */ }
       else if (this.grounded || wl > 1e-3) { const dx = tx - hx, dz = tz - hz, dl = Math.hypot(dx, dz), stepv = ctrl * dt; if (dl <= stepv) { v.x = tx; v.z = tz; } else { v.x += dx / dl * stepv; v.z += dz / dl * stepv; } }
       else { const k = Math.exp(-0.6 * dt); v.x *= k; v.z *= k; }
-      v.y -= G * (v.y < 0 && !this.launched ? FALL_MULT : 1) * dt; if (v.y < -60) v.y = -60;
+      v.y -= G * this.gravK * (v.y < 0 && !this.launched ? FALL_MULT : 1) * dt; if (v.y < -60) v.y = -60;
       // Plané (don d'un Gardien) : saut maintenu, la chute est retenue.
       this.gliding = !!this.canGlide && !this.grounded && v.y < -GLIDE && inp.key('Space'); if (this.gliding) { v.y = Math.min(-GLIDE, v.y + 120 * dt); this.launched = false; }
     }

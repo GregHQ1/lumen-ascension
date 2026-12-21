@@ -14,7 +14,7 @@ import { Game } from './game.js';
 import { Save, UI } from './ui.js';
 import { setupTouch } from './touch.js';
 import { setupMulti } from './multi.js';
-import { clamp, damp, fmt, FLUX, LINES } from './data.js';
+import { clamp, damp, fmt, FLUX, LINES, LAWS } from './data.js';
 
 const $ = id => document.getElementById(id);
 const TEST = /[?&]test\b/.test(location.search);
@@ -36,7 +36,7 @@ class Input {
       if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) { if (e.code === 'Escape') this.onKey && this.onKey('Escape'); return; }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
       if (e.repeat) return; this.keys.add(e.code);
-      if (e.code === 'Space') this.edge('jump'); if (e.code === 'KeyE' || e.code === 'Enter') this.edge('interact'); if (e.code === 'KeyF' || e.code === 'KeyC') this.edge('dash');
+      if (e.code === 'Space') this.edge('jump'); if (e.code === 'KeyE' || e.code === 'Enter') this.edge('interact'); if (e.code === 'KeyF' || e.code === 'KeyC') this.edge('dash'); if (e.code === 'KeyR') this.edge('onde'); if (e.code === 'KeyG') this.edge('grap');
       this.onKey && this.onKey(e.code);
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -190,8 +190,10 @@ async function boot() {
   function enter(spec) {
     startAudio(); ensureWorld(spec); game.resync(); placePlayer(); game.figure.visible = false; game.vm.pivot.visible = true;
     state = 'play'; setPlaying(true); input.clear(); input.enabled = true; ui.screen(null); ui.showHud(true); audio.setMenu(false); input.lock();
-    ui.setHint(layoutKeys); saveT = 0; perfT = 0; perfN = 0;
+    ui.setHint(layoutKeys); saveT = 0; perfT = 0; perfN = 0; lawNote();
   }
+  // Loi de l'archipel : rappelée à l'arrivée.
+  function lawNote() { const l = world.spec.law && LAWS[world.spec.law]; if (l) ui.toast('Loi de l\u2019archipel — ' + l.name + ' : ' + l.desc, 'gold'); }
   function play(fresh) {
     if (fresh) { save.reset(); save.write(); } else save.load();
     enter(specOf(save.data));
@@ -212,7 +214,7 @@ async function boot() {
   try { if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then(m => { const k = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].map(c => (m.get(c) || '').toUpperCase()).join(''); if (k.length === 4) layoutKeys = k; }).catch(() => { }); } catch (e) { }
 
   // Multijoueur : salon, course en ligne, avatars.
-  const multi = setupMulti({ game, world, save, ui, player, audio, scene, camera, worldSpec, specOf, ensureWorld, enter, toTitle, startAudio });
+  const multi = setupMulti({ game, world, save, ui, player, audio, scene, camera, worldSpec, specOf, ensureWorld, enter, toTitle, startAudio, writeSave: () => writeSave(), follow: (w, seed) => follow(w, seed) });
 
   // Écran tactile : manette, regard et boutons alimentent les mêmes entrées que le clavier et la souris.
   const touch = setupTouch(input, { pause: () => pause() });
@@ -227,15 +229,19 @@ async function boot() {
   $('b-resume').addEventListener('click', resume);
   $('b-save').addEventListener('click', () => ui.openSave());
   $('b-sback').addEventListener('click', () => ui.screen('pause'));
-  $('b-quit').addEventListener('click', () => { if (multi.racing() || multi.M.mode === 'results') { multi.abandon(); return; } writeSave(); game.resync(); toTitle(); });
+  $('b-quit').addEventListener('click', () => { if (multi.racing() || multi.coop() || multi.M.mode === 'results') { multi.abandon(); return; } writeSave(); game.resync(); toTitle(); });
   $('b-econt').addEventListener('click', () => ui.closeModal());
+  ui.on('answer', i => game.answer(i)); ui.on('steleNext', () => game.steleStep());
   ui.on('imported', () => { ensureWorld(specOf(save.data)); game.resync(); placePlayer(); applyOptions(); applyQuality(); ui.syncOptions(); });
   // Passage : fondu au blanc cassé, l'archipel suivant se construit pendant que l'écran est couvert, retour à la Balise.
-  let travel = 0, travelDone = false;
-  game.onGate = () => { if (travel > 0 || state !== 'play') return; travel = 1.6; travelDone = false; ui.fade(true); audio.whoosh({ dur: 1.4, f0: 200, f1: 4200, vol: 0.3 }); audio.chord([0, 7, 12, 16], { vol: 0.12, dur: 2.4, stagger: 0.1, base: 50 }); };
+  // En coopération : l'hôte part (même en pause, pour ne pas faire attendre le groupe) et les invités le suivent sur l'archipel annoncé.
+  let travel = 0, travelDone = false, travelTo = null;
+  const startTravel = to => { if (travel > 0) return false; if (state === 'pause') { travelTo = to; nextWorld(); return true; } if (state !== 'play') return false; travelTo = to; travel = 1.6; travelDone = false; ui.fade(true); audio.whoosh({ dur: 1.4, f0: 200, f1: 4200, vol: 0.3 }); audio.chord([0, 7, 12, 16], { vol: 0.12, dur: 2.4, stagger: 0.1, base: 50 }); return true; };
+  game.onGate = () => { if (state === 'play' || (state === 'pause' && game.coop)) startTravel(null); };
+  function follow(w, seed) { return startTravel({ w, seed }); }
   function nextWorld() {
-    game.advance(); ensureWorld(specOf(save.data)); game.resync(); placePlayer(); save.write();
-    ui.chapter('', 'ARCHIPEL ' + roman(save.data.world), world.spec.name.replace(/^Archipel /, '')); game.say('world2');
+    const to = travelTo; travelTo = null; game.advance(to); ensureWorld(specOf(save.data)); game.resync(); placePlayer(); save.write(); multi.sync();
+    const law = world.spec.law && LAWS[world.spec.law]; ui.chapter('', 'ARCHIPEL ' + roman(save.data.world), world.spec.name.replace(/^Archipel /, '') + (law ? ' — ' + law.name : '')); lawNote(); game.say('world2'); game.say('loi');
   }
   // Fenêtres en jeu (terminal, fin) : la souris est rendue le temps de lire, puis reprise.
   let modalOpen = false;
@@ -245,6 +251,7 @@ async function boot() {
     if (code === 'Escape' || code === 'KeyP') {
       if (ui.modal === 'results') multi.back(); else if (ui.modal) ui.closeModal(); else if (ui.current === 'lobby') { if (!multi.active()) toTitle(); } else if (ui.current === 'options') $('b-oback').click(); else if (ui.current === 'savepanel') ui.screen('pause'); else if (state === 'play') pause(); else if (state === 'pause' && code !== 'Escape') resume(); else if (state === 'pause') resume();
     } else if ((code === 'KeyE' || code === 'Enter') && ui.modal === 'term') { input.edges.interact = 0; ui.closeModal(); }
+    else if (ui.modal === 'stele') { const m = /^(?:Digit|Numpad)([1-4])$/.exec(code); if (m) game.answer(+m[1] - 1); }
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (state === 'play') pause(); else if (state === 'pause') writeSave(); } });
   addEventListener('pagehide', () => { if (state !== 'title') { game.flushSale(); writeSave(); } });

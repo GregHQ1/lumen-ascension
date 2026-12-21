@@ -1,11 +1,14 @@
 // Un robot parcourt chaque chemin de plateformes avec les seules commandes du joueur : vérifie que tout est franchissable.
 // GRAINES=3,8,21 : même contrôle sur des archipels tirés de ces graines (ceux qui suivent un Passage, et ceux des courses).
+// GRAINES=4:13,6:15 : numéro d'archipel puis graine. Le numéro fixe la silhouette et la loi (gravité réduite au 4e, courants au 6e).
+// Sentinelles et courants sont retirés pour ce contrôle : il ne juge que les sauts.
 export default async (page, shot, logs) => {
-  const seeds = process.env.GRAINES ? process.env.GRAINES.split(',').map(Number) : [null]; let bad = 0;
+  const seeds = process.env.GRAINES ? process.env.GRAINES.split(',').map(s => s.includes(':') ? s.split(':').map(Number) : [2, Number(s)]) : [null]; let bad = 0;
   for (const seed of seeds) {
   const res = await page.evaluate(seed => {
     const L = window.__LUMEN, p = L.player, inp = L.input, W = L.world; L.play(true); const S = L.save.data; const out = [];
-    if (seed !== null) { const sp = L.worldSpec(2, seed); L.ensureWorld(sp); L.game.resync(); out.push(`graine ${seed} -> ${sp.seed} : ${sp.name}, ${W.boxes.length} plateformes, sommet à ${W.byId('S').y} m`); }
+    if (seed !== null) { const sp = L.worldSpec(seed[0], seed[1]); L.ensureWorld(sp); L.game.resync(); out.push(`graine ${seed[1]} -> ${sp.seed} : ${sp.name}, archipel ${seed[0]}, ${sp.shape}, loi ${sp.law || 'aucune'}, ${W.boxes.length} plateformes, sommet à ${W.byId('S').y} m`); }
+    L.game.sentinels.clear(); W.vents.length = 0; const GK = p.gravK || 1;
     L.step(1 / 60, 10);
     const center = t => t.id ? null : { x: (t.min.x + t.max.x) / 2, y: t.max.y, z: (t.min.z + t.max.z) / 2 };
     const hop = (target, tp, kind) => { // target : boîte ou { isl, pt }
@@ -24,7 +27,7 @@ export default async (page, shot, logs) => {
           else { inp.keys.add('KeyW'); if (noGround || (higher && eD < 2.0 && p.speed > 5)) { inp.edge('jump'); inp.keys.add('Space'); jumped = true; } }
         } else if (!p.grounded) {
           // En l'air : viser le centre de la cible, freiner si l'élan dépasse.
-          const h = p.pos.y - c.y, vy = p.vel.y; let T; if (vy > 0) { const ha = h + vy * vy / 52; T = vy / 26 + Math.sqrt(Math.max(0, 2 * ha) / 35.1); } else T = (vy + Math.sqrt(vy * vy + 2 * 35.1 * Math.max(h, 0))) / 35.1;
+          const h = p.pos.y - c.y, vy = p.vel.y; let T; if (vy > 0) { const ha = h + vy * vy / (52 * GK); T = vy / (26 * GK) + Math.sqrt(Math.max(0, 2 * ha) / (35.1 * GK)); } else T = (vy + Math.sqrt(vy * vy + 2 * 35.1 * GK * Math.max(h, 0))) / (35.1 * GK);
           const toward = (p.vel.x * dx + p.vel.z * dz) / Math.max(d, 0.01), want = d / Math.max(T, 0.08); if (toward > want + 0.8) inp.keys.add('KeyS'); else if (toward < want - 0.8 || h < 0) inp.keys.add('KeyW');
           if (jumped) { const above = p.support(p.pos.x, p.pos.z, p.pos.y + 0.35).ref === (target.isl || target);
             if (kind === 'dash' && !usedDash && p.vel.y < 2) { inp.edge('dash'); usedDash = true; }
@@ -52,7 +55,7 @@ export default async (page, shot, logs) => {
     return out;
   }, seed);
   bad += res.filter(l => l.includes('ECHEC')).length; console.log(seeds.length > 6 ? res.filter(l => l.includes('graine') || l.includes('ECHEC') || / essais=[23] /.test(l)).join('\n') : res.join('\n'));
-  if (seed !== null && seeds.length <= 3) await shot('monde_' + seed);
+  if (seed !== null && seeds.length <= 3) await shot('monde_' + seed.join('_'));
   }
   console.log(`${seeds.length} archipel(s) contrôlé(s), ${bad} chemin(s) en échec`);
 };

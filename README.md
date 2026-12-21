@@ -1,6 +1,6 @@
 # LUMEN — Ascension
 
-Jeu 3D à la première personne, jouable dans le navigateur. On récolte des éclats de lumière sur des îles flottantes, on les vend à la Balise, on achète de meilleurs outils et de quoi sauter plus loin, puis on monte rallumer le Phare. Quatre Gardiens tiennent le parcours, le Phare rallumé ouvre un Passage vers un archipel tiré au hasard, et une course en ligne oppose plusieurs joueurs.
+Jeu 3D à la première personne, jouable dans le navigateur. On récolte des éclats de lumière sur des îles flottantes, on les vend à la Balise, on achète de meilleurs outils et de quoi sauter plus loin, puis on monte rallumer le Phare. Quatre Gardiens tiennent le parcours, des sentinelles gardent les îles, le Phare rallumé ouvre un Passage vers un archipel tiré au hasard. À plusieurs, on joue l'histoire ensemble ou on fait la course.
 
 **Jouer : https://greghq1.github.io/lumen-ascension/**
 
@@ -15,6 +15,9 @@ Jeu 3D à la première personne, jouable dans le navigateur. On récolte des éc
 | Vendre, acheter, lire | E | toucher l'invite à l'écran |
 | Ruée (une fois achetée) | F ou clic droit | bouton Ruée |
 | Planer (une fois gagné) | Espace maintenu en l'air | bouton Saut maintenu |
+| Onde de choc (une fois achetée) | R | bouton Onde |
+| Grappin (une fois acheté) | G, en visant une ancre dorée | bouton Grappin |
+| Répondre à l'énigme de la Stèle | 1, 2, 3, 4 ou clic | toucher la réponse |
 | Pause, options | Échap | bouton en haut à droite |
 
 La partie s'enregistre seule dans le navigateur (JSON, `localStorage`). Le menu Sauvegarde permet de copier ce JSON ou d'en charger un.
@@ -34,14 +37,47 @@ Les trois premiers sont facultatifs. Aucun de ces bonus ne s'achète.
 
 Le Phare rallumé, un Passage s'ouvre au sommet. Il mène à un nouvel archipel tiré au hasard : îles déplacées, autre palette, cristaux et Gardiens trois fois plus résistants à chaque archipel, gains en proportion. Outils, améliorations, bonus et Flux sont conservés. La Surcharge, vendue à la Balise une fois la Foreuse acquise, augmente la puissance de moitié à chaque niveau et n'a pas de niveau maximal. Dans les archipels suivants, les Gardiens du parcours versent une prime en Flux à la place d'un bonus.
 
-## Multijoueur : course au Phare
+## Sentinelles, bouclier, boosts et gadgets
+
+Des sentinelles gardent les îles : cinq espèces humanoïdes (Sentinelle pâle, Rôdeur des ruines, Lame grise, Cornu des vergers, Brise-roc), une par archipel, teintées en deux tons pastel. Elles approchent, lèvent le bras pendant une demi-seconde (un anneau au sol marque la zone), puis frappent. Un coup repousse et fait tomber une partie du sac. On les bat avec l'outil, comme un cristal ; elles lâchent des éclats et reviennent au bout de 70 secondes. Les Gardiens sont les mêmes espèces en géants de 4,6 m (7,2 m pour le Verrou de Vehl).
+
+La Stèle des Veilleurs, près de la Balise, donne un bouclier contre une énigme de calcul (niveau 10 à 12 ans, programme de sixième au plus : opérations, suites, fractions simples, périmètre et aire, pourcentages, durées, proportionnalité ; les questions montent d'un cran à chacun des quatre premiers archipels). Quatre réponses proposées. Une erreur affiche la solution et propose une autre énigme, sans pénalité. Le bouclier encaisse 3 coups dans le premier archipel, un de plus à chaque archipel, 6 au plus ; tant qu'il tient, un coup ne repousse pas et ne vide pas le sac. Il se recharge à la Stèle et repart de zéro à chaque archipel.
+
+Deux boosts s'achètent à la Balise avec le Flux du jeu, pour 3 minutes : Afflux (chaque éclat ramassé compte double à la vente) et Ardeur (l'outil frappe deux fois plus fort, les cristaux repoussent trois fois plus vite). Leur prix suit le palier de la Balise : 25 et 20 ◈ au départ, 4 500 et 4 000 ◈ au dernier palier. Il n'y a aucun achat en argent réel.
+
+Un gadget se débloque à chaque palier de la Balise, un quatrième au deuxième archipel :
+
+| Gadget | Débloqué | Effet |
+|---|---|---|
+| Drone récolteur | palier 1 | suit le joueur, attire les éclats, entame le cristal visé |
+| Onde de choc | palier 2 | frappe tout ce qui se trouve autour, cristaux et sentinelles |
+| Grappin de Flux | palier 3 | tire le joueur jusqu'à l'île d'une ancre dorée visée, à 66 m au plus |
+| Relais de poche | archipel 2 | vend le sac à distance, sans redescendre à la Balise |
+
+## Ce qui change d'un archipel à l'autre
+
+Chaque archipel tiré au hasard combine une silhouette (tour, plateau large, spirale), une loi, une espèce d'adversaires et un défi. Les sept lois : Air léger (on saute plus haut), Cristaux géants, Nuit des Veilleurs, Garnison (deux fois plus de sentinelles), Courants ascendants (des colonnes d'air portent d'une île à l'autre), Essaim (cristaux petits et nombreux), Brume dorée. Le défi, affiché sous l'objectif, rapporte une prime : vaincre 6 sentinelles, briser 3 cœurs de cristal ou vaincre 3 Gardiens. Silhouette, loi, espèce et défi tournent chacun à leur rythme : la même combinaison ne revient qu'au bout de 105 archipels.
+
+## Multijoueur
+
+### Histoire à plusieurs
+
+Dans un salon, « Jouer l'histoire ensemble » emmène tous les joueurs présents dans la partie de celui qui clique : il devient l'hôte et sa partie devient celle du groupe. Les autres peuvent rejoindre en cours de route depuis le salon.
+
+- En commun : le Flux, les outils, les améliorations, les gadgets, les paliers de la Balise, les Gardiens vaincus et leurs bonus, le défi, le Phare, le Passage. Une vente ou un achat de n'importe quel joueur compte pour tous.
+- À chacun : son sac, son bouclier, ses boosts, ses cristaux et ses sentinelles (chaque écran a les siens). Un Gardien vaincu par un joueur tombe chez tous.
+- Le Passage emmène tout le groupe sur le même archipel.
+- La partie est enregistrée chez l'hôte seulement. Un invité retrouve sa partie solo intacte en quittant ; ce que son sac contenait à ce moment est perdu.
+- Si l'hôte quitte ou perd la liaison, l'histoire s'arrête pour les invités, qui reviennent au salon.
+
+### Course au Phare
 
 1. Écran-titre, « Multijoueur », un pseudo, « Créer un salon ».
 2. Le jeu affiche un code de quatre lettres et un lien. Les autres joueurs ouvrent le lien, ou saisissent le code dans « Rejoindre un salon ».
 3. N'importe quel joueur du salon lance la course. Tous partent ensemble, après un décompte, sur le même archipel tiré au hasard, avec le même équipement.
 4. Le premier arrivé sur l'île du Phare l'emporte. Les autres ont 45 secondes pour finir.
 
-Un salon relie au plus huit joueurs. Chaque joueur voit les avatars des autres avec leur pseudo, jamais le sien : la vue reste à la première personne. Points par manche : 10, 6, 4, 3, 2, 1 selon l'ordre d'arrivée, rien sans arriver. Ils s'additionnent d'une manche à l'autre et restent enregistrés dans le navigateur. La partie solo n'est pas touchée par une course.
+Un salon relie au plus huit joueurs. Chaque joueur voit les avatars des autres avec leur pseudo, jamais le sien : la vue reste à la première personne. Points par manche : 10, 6, 4, 3, 2, 1 selon l'ordre d'arrivée, rien sans arriver. Ils s'additionnent d'une manche à l'autre et restent enregistrés dans le navigateur. La partie solo n'est pas touchée par une course. Il n'y a pas de sentinelles en course.
 
 ### Comment ça tient dans l'offre gratuite de GitHub
 
@@ -53,7 +89,7 @@ Ce que cela implique :
 - La liaison est directe : les joueurs d'un salon peuvent connaître l'adresse IP les uns des autres, comme dans tout jeu en pair à pair. À réserver aux gens à qui l'on donne le code.
 - Il n'y a pas de relais de secours (TURN). Certains réseaux d'entreprise et certaines connexions mobiles empêchent la liaison directe ; ces joueurs restent « en attente ».
 - Le multijoueur est prévu pour la version en ligne (https). Depuis le fichier ouvert sur le disque, il n'y a pas de lien d'invitation, seulement le code, et la liaison n'est pas garantie.
-- Rien n'empêche un joueur de tricher : chaque navigateur annonce son propre temps.
+- Rien n'empêche un joueur de tricher : chaque navigateur annonce son propre temps en course, et ses ventes en histoire (l'hôte écarte seulement les montants impossibles).
 
 `?relais=wss://un.relais,wss://un.autre` remplace la liste des relais. `?local` relie les onglets d'un même navigateur sans passer par le réseau (essais).
 
@@ -85,6 +121,8 @@ Le jeu demande WebGL 2. `web/diag.html` (en ligne : `diag.html`) affiche ce que 
 Essais des ajouts de décembre 2026 : `node tools/t1.mjs boss` fait battre les quatre Gardiens par un robot, vérifie les trois bonus, le verrou du Phare, le Passage et la Surcharge ; `GRAINES=3,8,21 node tools/t1.mjs paths` fait parcourir au robot les archipels tirés de ces graines ; `node tools/multi_test.mjs` joue deux manches à deux joueurs dans deux pages. Par défaut les deux pages se parlent par `?local`. Pour la vraie mise en relation, lancer `node tools/relais_local.mjs` (relais Nostr local qui vérifie les signatures) puis `RELAIS=ws://127.0.0.1:8124 node tools/multi_test.mjs` ; `VIEUX=1` y ajoute les restrictions de Chrome 74. `MOBILE=1 Q=local node tools/t1.mjs salon` contrôle le salon et la course sur un écran de téléphone. Les relais publics ont été essayés une fois à la main depuis la version en ligne (21/12/2026, deux onglets d'un même Mac : sept relais joints, liaison en 7 secondes, course complète). La liaison entre deux réseaux différents n'est couverte par aucun essai.
 
 Deux essais surveillent le rendu sur les cartes Apple, où `pow()` d'une base négative rend NaN alors que le rendu logiciel de Chrome rend un nombre fini : `EMU=1 node tools/t1.mjs nan` reproduit ce comportement et compte les pixels invalides de l'image HDR vue par vue (attendu : 0), `node tools/t1.mjs guard` force un halo à émettre une valeur invalide et vérifie que le reste de l'écran reste intact.
+
+Essais de la mise à jour « adversaires et coopération » : `node tools/t1.mjs foes` (sentinelles, énigme, bouclier, boosts, gadgets), `GRAINES=2:3,3:8 node tools/t1.mjs grap` (chaque ancre du grappin), `GRAINES=2:3,3:8 node tools/t1.mjs paths` (chemins des archipels, avec leur loi), `N=2,3,4 node tools/t1.mjs tour` (vues d'ensemble), `node tools/coop_test.mjs` (histoire à deux joueurs dans deux pages : ventes, achats, Gardien, Phare, Passage, départs ; mêmes options `RELAIS=` et `VIEUX=1` que `multi_test.mjs`), `MOBILE=1 Q=local node tools/t1.mjs tactile` (nouveautés au doigt, `VUE=800x399` pour la fenêtre de la Kidicom).
 
 ## Crédits
 

@@ -7,7 +7,8 @@ export function rng(seed) {
   let s = seed >>> 0;
   return () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-export const fmt = n => Math.floor(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+// Au-delà du milliard (archipels lointains), le nombre est abrégé à trois chiffres, arrondi vers le bas : Md, B (billion), Bd (billiard), T (trillion).
+export const fmt = n => { n = Math.floor(n); if (n >= 1e9) { const u = n >= 1e18 ? [1e18, 'T'] : n >= 1e15 ? [1e15, 'Bd'] : n >= 1e12 ? [1e12, 'B'] : [1e9, 'Md'], v = n / u[0], d = v < 10 ? 2 : v < 100 ? 1 : 0, k = Math.pow(10, d); return (Math.floor(v * k) / k).toFixed(d).replace('.', ',') + '\u202f' + u[1]; } return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f'); };
 
 export const FLUX = '◈';
 
@@ -39,6 +40,51 @@ export const UPGRADES = {
 // Surcharge : amélioration sans plafond, proposée une fois la Foreuse acquise. Elle donne de quoi dépenser dans les archipels suivants.
 export const FORGE = { name: 'Surcharge', model: 'crystal_rock', step: 1.5, cost: l => Math.round(12000 * Math.pow(2.4, l) / 1000) * 1000 };
 
+// Boosts : achetés à la Balise, actifs trois minutes de jeu. Le prix suit le palier de la Balise et l'archipel (voir Game.boostCost).
+export const BOOSTS = {
+  afflux: { name: 'Afflux', model: 'k_coin', dur: 180, cost: [25, 120, 700, 4500], color: 0xffc266, desc: 'Pendant 3 minutes, chaque éclat ramassé compte double à la vente.' },
+  ardeur: { name: 'Ardeur', model: 'campfire', dur: 180, cost: [20, 100, 600, 4000], color: 0xff8f7a, desc: 'Pendant 3 minutes, l\u2019outil frappe deux fois plus fort et les cristaux repoussent trois fois plus vite.' },
+};
+// Gadgets : un nouveau à chaque palier de la Balise, un autre au deuxième archipel. Leur niveau ne dépasse pas le numéro de l'archipel.
+// need : palier de la Balise ; world : archipel minimal ; cost : prix par niveau.
+export const GADGETS = {
+  drone: { name: 'Drone récolteur', model: 'miner_ship', need: 1, world: 1, cost: [350, 30000, 180000], range: [9, 13, 18], zap: [0.35, 0.6, 1], desc: l => `Vous suit, attire les éclats à ${[9, 13, 18][l]} m et entame le cristal visé, ou le plus proche.` },
+  onde: { name: 'Onde de choc', model: 'satellite_dish', need: 2, world: 1, cost: [2800, 60000, 320000], r: [6, 8, 10], mul: [3, 5, 8], cd: [9, 8, 7], desc: l => `Touche R : frappe tout ce qui se trouve à ${[6, 8, 10][l]} m, cristaux et sentinelles.` },
+  grappin: { name: 'Grappin de Flux', model: 'turret', need: 3, world: 1, cost: [14000], range: [66], desc: () => 'Touche G : visez une ancre (anneau doré) pour être tiré jusqu\u2019à l\u2019île.' },
+  relais: { name: 'Relais de poche', model: 'generator_large', need: 0, world: 2, cost: [90000, 400000], cd: [150, 80], desc: l => `Vend le sac à distance, sans redescendre. Une fois toutes les ${[150, 80][l]} secondes.` },
+};
+// Bouclier : obtenu à la Stèle des Veilleurs, contre une énigme. Il encaisse les coups à la place du sac.
+export const SHIELD = { base: 3, max: 6 };
+// Adversaires : cinq espèces humanoïdes (modèles Quaternius, CC0), teintées en pastel. Elles servent de sentinelles (taille h) et de Gardiens (géants).
+export const FOES = {
+  yeti: { name: 'Sentinelle pâle', h: 2.0, speed: 4.6 },
+  demon_blue: { name: 'Rôdeur des ruines', h: 1.9, speed: 5.4 },
+  ninja_brute: { name: 'Lame grise', h: 1.9, speed: 5.8 },
+  alien_big: { name: 'Cornu des vergers', h: 2.2, speed: 4.8 },
+  orc_brute: { name: 'Brise-roc', h: 2.3, speed: 4.2 },
+};
+export const FOE_ORDER = ['yeti', 'demon_blue', 'ninja_brute', 'alien_big', 'orc_brute'];
+// Sentinelles par anneau : points de vie (comme un cristal du même anneau), éclats lâchés, teinte.
+export const FOE_RING = [null, { hp: 6, type: 'vif', shards: 3, color: 0x8dffc4 }, { hp: 30, type: 'dense', shards: 4, color: 0xc19bff }, { hp: 110, type: 'solaire', shards: 4, color: 0xffd98a }];
+// Lois d'archipel : chaque archipel après le premier en suit une. Elles changent la façon de jouer ou de voir, pas la difficulté des sauts.
+export const LAWS = {
+  leger: { name: 'Air léger', desc: 'On saute plus haut et on retombe moins vite.', grav: 0.8 },
+  geants: { name: 'Cristaux géants', desc: 'Moins de cristaux, plus gros, bien plus riches.', count: 0.5, scale: 1.5, hp: 3, shards: 3 },
+  nuit: { name: 'Nuit des Veilleurs', desc: 'Le ciel s\u2019éteint. Les cristaux et les ancres servent de repères.', night: true },
+  garnison: { name: 'Garnison', desc: 'Deux fois plus de sentinelles. Elles lâchent deux fois plus d\u2019éclats.', posts: 2, loot: 2 },
+  courants: { name: 'Courants ascendants', desc: 'Des colonnes d\u2019air portent d\u2019une île à la suivante.', vents: true },
+  essaim: { name: 'Essaim', desc: 'Des cristaux partout, petits et vite brisés.', count: 1.7, scale: 0.72, hp: 0.45, shards: 0.75 },
+  brume: { name: 'Brume dorée', desc: 'On n\u2019y voit pas loin. Suivez les lueurs.', fog: 2.1 },
+};
+export const LAW_ORDER = ['geants', 'nuit', 'leger', 'garnison', 'courants', 'essaim', 'brume'];
+// Défi d'archipel : un objectif annexe, payé en Flux (part du prix du Phare).
+export const DEFIS = {
+  foes: { n: 6, txt: n => `Vaincre ${n} sentinelles`, part: 0.04 },
+  coeurs: { n: 3, txt: n => `Briser ${n} Cœurs de Veilleur`, part: 0.12 },
+  gardiens: { n: 3, txt: n => `Vaincre ${n} Gardiens`, part: 0.15 },
+};
+export const DEFI_ORDER = ['foes', 'gardiens', 'coeurs'];
+
 // Dons des Gardiens : ils ne s'achètent pas.
 export const PERKS = {
   reson: { name: 'Résonance', desc: 'Un cristal brisé entame ses voisins.', r: 5.5, part: 0.5 },
@@ -47,10 +93,10 @@ export const PERKS = {
 };
 // Gardiens : trois sur le parcours (facultatifs), un au sommet (il verrouille le Phare). tier : outil minimal, comme pour un cristal.
 export const BOSSES = {
-  C: { name: 'Gardien du Verger', perk: 'reson', tier: 1, color: 0x8dffc4, emis: 0x1fd68a, shard: 'vif', nodes: 3, nodeHp: 8, coreHp: 14, cycles: 2, wave: 6, orb: 0, open: 9, bounty: 100, line: 'bossC' },
-  F: { name: 'Gardien de la Nef', perk: 'rappel', tier: 2, color: 0xc19bff, emis: 0x7a3cff, shard: 'dense', nodes: 4, nodeHp: 40, coreHp: 80, cycles: 3, wave: 5, orb: 3.4, open: 7.5, bounty: 800, line: 'bossF' },
-  I: { name: 'Gardien du Dépôt', perk: 'plane', tier: 3, color: 0xffd98a, emis: 0xff9a1f, shard: 'solaire', nodes: 5, nodeHp: 120, coreHp: 260, cycles: 3, wave: 4.6, orb: 2.8, open: 7.5, bounty: 5000, line: 'bossI' },
-  S: { name: 'Le Verrou de Vehl', final: true, tier: 3, color: 0xff9ab8, emis: 0xff2f6f, shard: 'coeur', nodes: 6, nodeHp: 300, coreHp: 900, cycles: 4, wave: 4.2, orb: 2.3, open: 7.5, bounty: 0, line: 'bossS' },
+  C: { body: 'alien_big', name: 'Gardien du Verger', perk: 'reson', tier: 1, color: 0x8dffc4, emis: 0x1fd68a, shard: 'vif', nodes: 3, nodeHp: 8, coreHp: 14, cycles: 2, wave: 6, orb: 0, open: 9, bounty: 100, line: 'bossC' },
+  F: { body: 'demon_blue', name: 'Gardien de la Nef', perk: 'rappel', tier: 2, color: 0xc19bff, emis: 0x7a3cff, shard: 'dense', nodes: 4, nodeHp: 40, coreHp: 80, cycles: 3, wave: 5, orb: 3.4, open: 7.5, bounty: 800, line: 'bossF' },
+  I: { body: 'ninja_brute', name: 'Gardien du Dépôt', perk: 'plane', tier: 3, color: 0xffd98a, emis: 0xff9a1f, shard: 'solaire', nodes: 5, nodeHp: 120, coreHp: 260, cycles: 3, wave: 4.6, orb: 2.8, open: 8.5, bounty: 5000, line: 'bossI' },
+  S: { body: 'orc_brute', name: 'Le Verrou de Vehl', final: true, tier: 3, color: 0xff9ab8, emis: 0xff2f6f, shard: 'coeur', nodes: 6, nodeHp: 300, coreHp: 900, cycles: 4, wave: 4.2, orb: 2.3, open: 7.5, bounty: 0, line: 'bossS' },
 };
 
 // Paliers de la Balise : Flux vendu cumulé. Chaque palier pose une rampe de lancement.
@@ -89,6 +135,12 @@ export const LINES = {
   bossI: ['LUMEN', 'L\u2019air me porte. En gardant le saut enfoncé, je plane.'],
   verrou: ['INTENDANT VEHL', 'Ce verrou est le mien. J\u2019y ai mis quatre cents ans de silence. Reculez, L-17.'],
   bossS: ['INTENDANT VEHL', 'Le verrou a cédé. Il ne reste que vous, le Phare, et ma signature au bas de l\u2019ordre d\u2019extinction.'],
+  foe: ['INTENDANT VEHL', 'Les sentinelles ne dorment pas, L-17. Elles gardent ce que j\u2019ai classé. Leurs coups vident les sacs.'],
+  stele: ['LUMEN', 'Une stèle des Veilleurs. Elle pose une question, et donne un bouclier à qui répond juste.'],
+  shield: ['LUMEN', 'Le bouclier prend les coups à ma place. Quand il est vide, la Stèle en redonne un contre une autre énigme.'],
+  drone: ['INTENDANT VEHL', 'Ce drone portait mon matricule. Vous lui avez appris à ramasser pour vous.'],
+  grappin: ['LUMEN', 'Les anneaux dorés sont des ancres. Le grappin m\u2019y tire d\u2019un trait.'],
+  loi: ['INTENDANT VEHL', 'Chaque archipel a sa loi. Je les ai écrites pour qu\u2019on s\u2019y perde.'],
   passage: ['INTENDANT VEHL', 'Un phare rallumé. J\u2019en ai éteint d\u2019autres, plus loin. Le passage qui vient de s\u2019ouvrir y mène.'],
   world2: ['LUMEN', 'Un autre archipel autour de la même Balise. La lumière y est plus dense, les éclats valent davantage.'],
 };

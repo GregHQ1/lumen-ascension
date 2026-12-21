@@ -31,6 +31,8 @@ export default async (page, shot, logs) => {
       inp.keys.delete('KeyW'); inp.keys.delete('Space'); inp.fire = false; L.step(1 / 60, 30);
       return { id, outil: tool, etat: b.state, secondes: +(n / 60).toFixed(1), ouvertures: opens, coups: window.hurts, chutes: falls, cycle: b.cycle, vaincu: S.boss[id] || 0, dons: Object.keys(S.perk).join(','), prime: S.flux - f0, barre: document.getElementById('boss').className };
     }; });
+  // SEUL=I:3 : un seul combat (Gardien, outil), pour régler une attaque sans rejouer toute la suite.
+  if (process.env.SEUL) { const [id, tool] = process.env.SEUL.split(':'); out('combat ' + id, await ev(([id, tool]) => window.fight(id, +tool, 400), [id, tool])); await shot('b_seul'); return; }
   out('gardiens au départ', await ev(() => { const L = window.__LUMEN, g = L.game; return { n: g.bosses.list.length, ids: g.bosses.list.map(b => b.id + ':' + b.state).join(' '), entites: g.crystals.filter(c => c.boss).length, verrou: g.bosses.locked() }; }));
   // 1. Gardien du Verger à la Hachette.
   out('éveil C', await ev(() => { const L = window.__LUMEN, g = L.game, b = g.bosses.list.find(x => x.id === 'C'); window.tp(b.c.x + 6, b.c.y + 0.05, b.c.z); window.aimAt({ x: b.c.x, y: b.c.y + 2.6, z: b.c.z }); L.step(1 / 60, 50); return { etat: b.state, barre: document.getElementById('bossn').textContent, note: document.getElementById('bosst').textContent, toast: document.getElementById('toasts').textContent.slice(0, 80) }; }));

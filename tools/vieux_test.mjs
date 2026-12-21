@@ -41,9 +41,15 @@ if (etat.pret) {
   const r3 = await page.evaluate(() => { const L = window.__LUMEN, g = L.game; const a = { gardiens: g.bosses.list.length, cle: L.world.spec.key }; g.advance(); L.ensureWorld(L.specOf(L.save.data)); g.resync(); return { ...a, cle2: L.world.spec.key, nom2: L.world.spec.name, gardiens2: g.bosses.list.length, cristaux2: g.crystals.length }; });
   await page.waitForTimeout(2500); await shot('archipel2');
   const r4 = await page.evaluate(() => window.__LUMEN.multi.selfTest().then(r => r, e => ({ erreur: String(e && e.message || e) })));
+  // Ajouts de décembre : sentinelles, énigme de la Stèle, boosts, gadgets, grands nombres. Même exigence : aucune fonction postérieure à Chrome 74.
+  const r6 = await page.evaluate(() => { const L = window.__LUMEN, g = L.game, S = L.save.data, sp = L.world.spec, o = { sentinelles: g.sentinels.list.length, espece: sp.foe, loi: sp.law, forme: sp.shape, defi: sp.defi };
+    S.shield = null; g.openStele(); o.enigme = !!(g.riddle && g.riddle.q && g.riddle.choices.length === 4); g.answer(g.riddle.ok); L.step(1 / 60, 200); if (L.ui.modal) L.ui.closeModal(); o.bouclier = g.shieldN() + ' sur ' + g.shieldMax();
+    g.boost('afflux'); g.boost('ardeur'); L.step(1 / 60, 70); o.boosts = document.getElementById('fx').textContent; S.gad.drone = 1; S.gad.onde = 1; S.gad.grappin = 1; g.applyUpgrades(); L.input.edge('onde'); L.step(1 / 60, 30); o.onde = g.ondeCd > 0; o.puces = document.body.className; return o; });
+  await page.waitForTimeout(600); await shot('ajouts');
   await page.evaluate(() => window.__LUMEN.toTitle()); await page.waitForTimeout(500);
   await page.tap('#b-multi'); await page.waitForTimeout(500); await shot('salon_entree');
   const r5 = await page.evaluate(() => { const p = document.querySelector('#lobby .panel'), r = p.getBoundingClientRect(); return { ecran: [innerWidth, innerHeight], panneau: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], contenu: p.scrollHeight, visible: p.clientHeight }; });
+  console.log('décembre :', JSON.stringify(r6));
   console.log('ajouts :', JSON.stringify(r3), '| signatures :', JSON.stringify(r4), '| salon :', JSON.stringify(r5));
 }
 console.log(errs.length ? errs.join('\n') : 'aucune erreur');

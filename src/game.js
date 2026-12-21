@@ -1,8 +1,11 @@
 // Jeu : récolte, éclats, outil en main, Balise (vente), étals (achats), rampes, Phare, récit.
 import * as THREE from 'three';
 import { models, spawn, spawnAnimated } from './assets.js';
-import { TOOLS, CRYSTALS, CRYSTAL_ORDER, UPGRADES, BEACON, PHARE_COST, LINES, TERMINALS, FLUX, FORGE, PERKS, clamp, lerp, damp, smooth, fmt } from './data.js';
+import { TOOLS, CRYSTALS, CRYSTAL_ORDER, UPGRADES, BEACON, PHARE_COST, LINES, TERMINALS, FLUX, FORGE, PERKS, BOOSTS, GADGETS, SHIELD, DEFIS, clamp, lerp, damp, smooth, fmt } from './data.js';
 import { Bosses } from './boss.js';
+import { Sentinels, flushFigures } from './foes.js';
+import { enigme } from './enigmes.js';
+import { roman } from './world.js';
 import { lightColumn } from './fx.js';
 import { PLAYER } from './player.js';
 
@@ -13,21 +16,31 @@ const KEYS = [ // geste de frappe : repos, armé, impact, tenue, retour
   { t: 0.44, rx: -0.95, rz: 0.34, ry: -0.3, px: -0.24, py: 0.13, pz: -0.22 }, { t: 0.6, rx: -0.84, rz: 0.3, ry: -0.26, px: -0.22, py: 0.1, pz: -0.18 }, { t: 1, rx: 0, rz: 0, ry: 0, px: 0, py: 0, pz: 0 },
 ];
 const IMPACT_T = 0.42;
+const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
 export class Game {
-  constructor(c) { Object.assign(this, c); this.crystals = []; this.shards = []; this.pedestals = []; this.pads = []; this.queue = []; this.t = 0; this.trauma = 0; this.fovKick = 0; this.combo = 0; this.comboT = 0; this.pickCombo = 0; this.pickT = 0; this.intensity = 0; this.selling = null; this.target = null; this.cine = 0; this.hubCyls = []; this.hubTops = []; this.hurtT = 0; this.safe = null; }
+  constructor(c) { Object.assign(this, c); this.crystals = []; this.shards = []; this.pedestals = []; this.pads = []; this.queue = []; this.t = 0; this.trauma = 0; this.fovKick = 0; this.combo = 0; this.comboT = 0; this.pickCombo = 0; this.pickT = 0; this.intensity = 0; this.selling = null; this.target = null; this.cine = 0; this.hubCyls = []; this.hubTops = []; this.hurtT = 0; this.safe = null; this.coop = null; this.pend = []; this.sellSeq = 0; this.snap = { f: 0, s: 0 }; this.relaisCd = 0; this.ondeCd = 0; this.grapCd = 0; this.fxT = 0; this.steleT = 0; this.riddle = null; this.glowK = 1; this.grab = null; this.zip = null; this.zapT = 0; this.ropeT = 0; }
 
   get S() { return this.save.data; }
   bagCount() { return this.S.bag.reduce((a, b) => a + b, 0); }
   bagCap() { return UPGRADES.sac.levels[this.S.up.sac].cap; }
-  bagValue() { return Math.round(this.S.bag.reduce((a, n, i) => a + n * CRYSTALS[CRYSTAL_ORDER[i]].value, 0) * this.gain()); }
+  // Afflux : la valeur des éclats ramassés pendant le boost est comptée une seconde fois (S.bonus), jusqu'à la vente.
+  bagValue() { return Math.round((this.S.bag.reduce((a, n, i) => a + n * CRYSTALS[CRYSTAL_ORDER[i]].value, 0) + (this.S.bonus || 0)) * this.gain()); }
   // D'un archipel au suivant : cristaux plus denses (mult), éclats mieux payés (gain), Phare plus cher. Surcharge : dégâts de tous les outils.
   mult() { return this.world.spec.mult || 1; }
   gain() { const n = this.world.spec.n || 1; return this.mult() * (1 + 0.15 * (n - 1)); }
   phareCost() { const n = this.world.spec.n || 1; return Math.round(PHARE_COST * this.mult() * (1 + 0.25 * (n - 1)) / 1000) * 1000; }
-  power() { return Math.pow(FORGE.step, this.S.up.forge || 0); }
+  power() { return Math.pow(FORGE.step, this.S.up.forge || 0) * (this.boostOn('ardeur') ? 2 : 1); }
   race() { return !!this.world.spec.race; }
-  magnetR() { return UPGRADES.aimant.levels[this.S.up.aimant].r; }
+  magnetR() { const d = this.S.gad.drone | 0; return Math.max(UPGRADES.aimant.levels[this.S.up.aimant].r, d > 0 && !this.race() ? GADGETS.drone.range[d - 1] : 0); }
+  law() { return this.world.law || {}; }
+  worldN() { return this.world.spec.n || 1; }
+  guest() { return !!(this.coop && this.coop.guest); }
+  boostOn(k) { return (this.S.boost[k] || 0) > 0; }
+  boostCost(k) { const c = BOOSTS[k].cost; return Math.round(c[Math.min(this.S.level, c.length - 1)] * this.gain()); }
+  // Bouclier : il vaut pour l'archipel où il a été gagné. Une charge par coup encaissé.
+  shieldMax() { return Math.min(SHIELD.max, SHIELD.base + this.worldN() - 1); }
+  shieldN() { const s = this.S.shield; return s && s.w === (this.S.world || 1) && !this.race() ? Math.max(0, s.n | 0) : 0; }
   tool() { return TOOLS[this.S.tool]; }
 
   build() {
@@ -47,7 +60,7 @@ export class Game {
     this.beam = new THREE.Group(); this.beam.add(bm, bm2); this.beam.visible = false; scene.add(this.beam);
     this.flashLight = new THREE.PointLight(0x9fe8ff, 0, 16, 2); scene.add(this.flashLight);
     this.lumenLight = new THREE.PointLight(0xbfe8ff, 1.1, 11, 2); scene.add(this.lumenLight);
-    this.buildBeacon(); this.buildShop(); this.buildPads(); this.buildPhare(); this.buildGate(); this.bosses = new Bosses(this);
+    this.buildBeacon(); this.buildShop(); this.buildPads(); this.buildPhare(); this.buildGate(); this.buildGadgets(); this.bosses = new Bosses(this); this.sentinels = new Sentinels(this);
     // Lumen, visible à l'écran-titre.
     const f = spawnAnimated('hooded_adventurer', 1.85, 'Idle_Sword'); f.group.position.copy(world.anchors.spawn).add(V(0.8, 0, -4.5)); f.group.rotation.y = Math.PI + 0.25; scene.add(f.group); world.staticMixers.push(f.mixer); this.figure = f.group;
     this.loadWorld(); this.refreshShop(); this.applyUpgrades();
@@ -55,12 +68,15 @@ export class Game {
 
   // Après un changement d'archipel : cristaux, cibles des rampes, Phare, Passage, Gardiens. La Balise et les étals ne bougent pas.
   loadWorld() {
-    const { scene, world } = this; this.bosses.clear();
+    const { scene, world } = this, L = this.law(); this.sentinels.clear(); this.bosses.clear(); flushFigures();
     for (const c of this.crystals) { scene.remove(c.g); c.mat.dispose(); } this.crystals.length = 0; const m = this.mult();
+    this.player.gravK = L.grav || 1; this.glowK = L.night ? 1.9 : 1;
     const cgeo = models.crystal.scene.getObjectByProperty('isMesh', true).geometry, cm = models.crystal;
     const HS = { pale: 1.5, vif: 1.9, dense: 2.4, solaire: 2.9, coeur: 3.8 };
     for (const sp of world.crystalSpots) {
-      const def = m === 1 ? CRYSTALS[sp.type] : Object.assign({}, CRYSTALS[sp.type], { hp: CRYSTALS[sp.type].hp * m }), h = HS[sp.type] * sp.s, s = h / cm.size.y;
+      // La loi de l'archipel change la tenue et le rendement des cristaux (sauf les Cœurs de Veilleur).
+      const C0 = CRYSTALS[sp.type], lawed = sp.type !== 'coeur' && (L.hp || L.shards);
+      const def = m === 1 && !lawed ? C0 : Object.assign({}, C0, { hp: C0.hp * m * (lawed ? L.hp || 1 : 1), shards: lawed ? Math.max(1, Math.round(C0.shards * (L.shards || 1))) : C0.shards }), h = HS[sp.type] * sp.s, s = h / cm.size.y;
       const mat = new THREE.MeshStandardMaterial({ color: def.color, emissive: def.emis, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0, flatShading: true });
       const mesh = new THREE.Mesh(cgeo, mat); mesh.castShadow = true; const g = new THREE.Group(); mesh.scale.setScalar(s); mesh.position.set(-cm.center.x * s, -cm.min.y * s, -cm.center.z * s); g.add(mesh);
       g.position.set(sp.x, sp.y, sp.z); g.rotation.y = sp.rot; scene.add(g);
@@ -72,8 +88,8 @@ export class Game {
     this.pads.forEach((pad, i) => { const isl = world.byId(['A', 'D', 'G'][i]), a = Math.atan2(bc.z - isl.z, bc.x - isl.x); pad.target = V(isl.x + Math.cos(a) * isl.r * 0.35, isl.y + 0.5, isl.z + Math.sin(a) * isl.r * 0.35); pad.T = 2.2 + Math.hypot(pad.target.x - pad.pos.x, pad.target.z - pad.pos.z) / 55 + (isl.y > 40 ? 0.9 : isl.y > 15 ? 0.6 : 0); pad.name = isl.name; pad.shown = undefined; });
     const S4 = world.byId('S'), ph = this.phare; ph.g.position.set(S4.x, S4.y, S4.z); ph.pos.set(S4.x, S4.y, S4.z); world.cyls.push({ x: S4.x, z: S4.z, r: 2.6, y0: S4.y, y1: S4.y + 12 }); world.tops.push({ x: S4.x, z: S4.z, r: 3.8, y: S4.y + 0.6 });
     const ga = 0.3 + Math.PI / 8 + Math.PI, gt = this.gate; gt.pos.set(S4.x + Math.cos(ga) * 10.6, S4.y, S4.z + Math.sin(ga) * 10.6); gt.g.position.copy(gt.pos); gt.g.rotation.y = -ga + Math.PI / 2;
-    for (const sh of this.shards) sh.on = false; this.target = null; this.lastTarget = undefined; this.ui.target(null); this.safe = null;
-    this.bosses.load();
+    for (const sh of this.shards) sh.on = false; this.target = null; this.grab = null; this.lastTarget = undefined; this.ui.target(null); this.safe = null;
+    this.bosses.load(); this.sentinels.load();
   }
 
   // Après un chargement ou une nouvelle partie : remet la scène en accord avec la sauvegarde.
@@ -81,15 +97,19 @@ export class Game {
     const S = this.S; this.setTool(S.tool, true); this.applyUpgrades(); for (const s of this.shards) s.on = false; this.selling = null;
     this.queue.length = 0; this.linePlaying = false; this.lineWait = undefined; this.audio.hush(); this.cine = 0; this.endT = 0; this.rescue = 0; this.rescued = false; this.ui.letterbox(false); this.ui.fade(false);
     const ph = this.phare; if (S.phare) this.lightPhare(true); else { ph.beam.visible = false; ph.light.intensity = 0; ph.coreMat.emissiveIntensity = 0.05; ph.coreMat.color.set(0x2a2433); ph.lit = 0; }
-    for (const c of this.crystals) { if (c.boss) continue; c.alive = true; c.hp = c.def.hp; c.hits = 0; c.given = 0; c.respawn = 0; c.cyl.off = false; }
-    this.bosses.load(); this.gate.g.visible = !!S.phare && !this.race(); this.safe = null; this.hurtT = 0;
+    for (const c of this.crystals) { if (c.boss || c.foe) continue; c.alive = true; c.hp = c.def.hp; c.hits = 0; c.given = 0; c.respawn = 0; c.cyl.off = false; }
+    this.bosses.load(); this.sentinels.load(); this.gate.g.visible = !!S.phare && !this.race(); this.safe = null; this.hurtT = 0;
+    this.ondeCd = 0; this.grapCd = 0; this.relaisCd = 0; this.steleT = 0; this.riddle = null; this.grab = null; this.zip = null; this.pend.length = 0; this.gadKey = ''; this.defiState();
     for (const pad of this.pads) pad.shown = undefined;
-    this.ring = 0; this.combo = 0; this.intensity = 0; this.trauma = 0; this.lastTarget = undefined; this.refreshShop(); this.syncHud();
+    this.ring = 0; this.combo = 0; this.intensity = 0; this.trauma = 0; this.lastTarget = undefined; this.shopQuiet = true; this.refreshShop(); this.shopQuiet = false; this.syncHud();
   }
   // Une vente en cours est créditée d'un coup (avant de quitter ou de sauvegarder).
-  flushSale() { const sl = this.selling; if (!sl) return; const rest = sl.value - sl.paid; this.S.flux += rest; this.S.sold += rest; this.selling = null; this.checkLevel(); this.refreshShop(); this.syncHud(); }
+  flushSale() { const sl = this.selling; if (!sl) return; const rest = sl.value - sl.paid; sl.paid = sl.value; if (this.guest()) this.coopFlux(); else { this.S.flux += rest; this.S.sold += rest; } this.selling = null; this.checkLevel(); this.refreshShop(); this.syncHud(); }
 
-  applyUpgrades() { const S = this.S; this.player.canDouble = S.up.bottes > 0; this.player.canDash = S.up.dash > 0; this.player.canGlide = !!S.perk.plane; }
+  applyUpgrades() {
+    const S = this.S, solo = !this.race(); this.player.canDouble = S.up.bottes > 0; this.player.canDash = S.up.dash > 0; this.player.canGlide = !!S.perk.plane;
+    this.canOnde = solo && S.gad.onde > 0; this.canGrap = solo && S.gad.grappin > 0; if (this.world.grabMesh) this.world.grabMesh.visible = this.canGrap;
+  }
 
   // ---------- Outil ----------
   setTool(id, silent) {
@@ -129,23 +149,53 @@ export class Game {
   // ---------- Étals : outils et améliorations posés sur des socles, visibles en 3D ----------
   buildShop() {
     const { scene, world } = this, b = world.anchors.beacon;
-    const items = [{ kind: 'tool', id: 2 }, { kind: 'tool', id: 3 }, { kind: 'tool', id: 4 }, { kind: 'up', id: 'forge' }, { kind: 'up', id: 'sac' }, { kind: 'up', id: 'aimant' }, { kind: 'up', id: 'bottes' }, { kind: 'up', id: 'dash' }];
-    const metal = new THREE.MeshStandardMaterial({ color: 0x3a3f5c, roughness: 0.45, metalness: 0.6, flatShading: true });
+    // Seize places à 20° autour de la Balise. La dernière, côté camp, reste libre : c'est l'entrée du parvis.
+    const items = [{ kind: 'stele' }, { kind: 'boost', id: 'afflux' }, { kind: 'boost', id: 'ardeur' }, { kind: 'tool', id: 2 }, { kind: 'tool', id: 3 }, { kind: 'tool', id: 4 }, { kind: 'up', id: 'forge' }, { kind: 'up', id: 'sac' }, { kind: 'up', id: 'aimant' }, { kind: 'up', id: 'bottes' }, { kind: 'up', id: 'dash' }, { kind: 'gad', id: 'drone' }, { kind: 'gad', id: 'onde' }, { kind: 'gad', id: 'grappin' }, { kind: 'gad', id: 'relais' }];
+    const metal = new THREE.MeshStandardMaterial({ color: 0x3a3f5c, roughness: 0.45, metalness: 0.6, flatShading: true }), stone = new THREE.MeshStandardMaterial({ color: 0xe6d3c4, roughness: 0.9, flatShading: true });
+    const baseGeo = new THREE.CylinderGeometry(0.72, 0.95, 0.9, 8), ringGeo = new THREE.TorusGeometry(0.78, 0.05, 6, 32);
+    const fit = (name, D) => { const m = models[name]; return D * m.size.y / Math.max(m.size.x, m.size.y, m.size.z); }; // plus grande dimension : D mètres
     items.forEach((it, i) => {
-      if (!it) return; const phi = (-84 + i * 24) * Math.PI / 180, R = 10.8, x = b.x + Math.sin(phi) * R, z = b.z - Math.cos(phi) * R, g = new THREE.Group(); g.position.set(x, 0, z);
-      const col = it.kind === 'tool' ? 0x4fdcff : 0xffc266;
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.95, 0.9, 8), metal); base.position.y = 0.45; base.castShadow = true; base.receiveShadow = true; g.add(base);
-      const ringMat = new THREE.MeshStandardMaterial({ color: 0x101522, emissive: col, emissiveIntensity: 2 }); const ring = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.05, 6, 32), ringMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.92; g.add(ring);
-      const halo = lightColumn(0.62, 3.2, col, 0.5); halo.position.y = 0.92; g.add(halo);
-      const name = it.kind === 'tool' ? TOOLS[it.id].model : it.id === 'forge' ? FORGE.model : UPGRADES[it.id].model, mh = it.kind === 'tool' ? [0, 0, 1.25, 1.6, 0.55][it.id] : { sac: 0.75, aimant: 0.8, bottes: 1.1, dash: 0.75, forge: 0.9 }[it.id];
-      const item = spawn(name, mh); const holder = new THREE.Group(); item.position.y = -mh / 2; if (it.kind === 'tool' && it.id < 4) holder.rotation.z = 0.35; holder.add(item); holder.position.y = 2.0; g.add(holder);
-      item.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); if (it.id === 'aimant') { o.material.vertexColors = false; o.material.color.set(0xffd98a); o.material.emissive = new THREE.Color(0xff9a1f); o.material.emissiveIntensity = 0.6; } } });
-      scene.add(g); this.hubCyls.push({ x, z, r: 1.0, y0: 0, y1: 1.6 });
-      this.pedestals.push({ ...it, g, holder, item, ringMat, halo, pos: V(x, 0, z), label: this.ui.makeLabel(), col });
+      const phi = (-150 + i * 20) * Math.PI / 180, R = 10.8, x = b.x + Math.sin(phi) * R, z = b.z - Math.cos(phi) * R, g = new THREE.Group(); g.position.set(x, 0, z);
+      const stele = it.kind === 'stele', col = it.kind === 'tool' ? 0x4fdcff : it.kind === 'up' ? 0xffc266 : it.kind === 'boost' ? BOOSTS[it.id].color : it.kind === 'gad' ? 0xc19bff : 0xbfe8ff;
+      const ringMat = new THREE.MeshStandardMaterial({ color: 0x101522, emissive: col, emissiveIntensity: 2 }); let item, holder = null, halo;
+      if (stele) { // Stèle des Veilleurs : un monument, pas un étal. On y gagne le bouclier contre une énigme.
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.55, 0.5, 8), stone); base.position.y = 0.25; base.castShadow = true; base.receiveShadow = true; g.add(base);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.36, 0.06, 6, 36), ringMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.53; g.add(ring);
+        halo = lightColumn(1.1, 6, col, 0.45); halo.position.y = 0.53; g.add(halo);
+        item = spawn('obelisk', 3.3); item.position.y = 0.5; item.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.set(0xe4ecff); o.material.emissive = new THREE.Color(0x4f9dff); o.material.emissiveIntensity = 0.3; } }); g.add(item);
+      } else {
+        const base = new THREE.Mesh(baseGeo, metal); base.position.y = 0.45; base.castShadow = true; base.receiveShadow = true; g.add(base);
+        const ring = new THREE.Mesh(ringGeo, ringMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.92; g.add(ring);
+        halo = lightColumn(0.62, 3.2, col, 0.5); halo.position.y = 0.92; g.add(halo);
+        const name = it.kind === 'tool' ? TOOLS[it.id].model : it.kind === 'boost' ? BOOSTS[it.id].model : it.kind === 'gad' ? GADGETS[it.id].model : it.id === 'forge' ? FORGE.model : UPGRADES[it.id].model;
+        const mh = it.kind === 'tool' ? [0, 0, 1.25, 1.6, 0.55][it.id] : it.kind === 'up' ? { sac: 0.75, aimant: 0.8, bottes: 1.1, dash: 0.75, forge: 0.9 }[it.id] : fit(name, { afflux: 0.75, ardeur: 0.8, drone: 1.0, onde: 1.05, grappin: 1.0, relais: 0.95 }[it.id]);
+        item = spawn(name, mh); holder = new THREE.Group(); item.position.y = -mh / 2; if (it.kind === 'tool' && it.id < 4) holder.rotation.z = 0.35; holder.add(item); holder.position.y = 2.0; g.add(holder);
+        item.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); if (it.id === 'aimant') { o.material.vertexColors = false; o.material.color.set(0xffd98a); o.material.emissive = new THREE.Color(0xff9a1f); o.material.emissiveIntensity = 0.6; } } });
+      }
+      scene.add(g); const cyl = { x, z, r: stele ? 1.4 : 1.0, y0: 0, y1: stele ? 3.7 : 1.6 }; this.hubCyls.push(cyl);
+      this.pedestals.push({ ...it, g, holder, item, ringMat, halo, pos: V(x, 0, z), label: this.ui.makeLabel(), col, cyl, lh: stele ? 4.4 : 3.25 });
     });
   }
+  // Drone récolteur, éclair du drone, corde du grappin.
+  buildGadgets() {
+    const m = models.miner_ship, d = spawn('miner_ship', 0.85 * m.size.y / Math.max(m.size.x, m.size.y, m.size.z));
+    d.traverse(o => { if (o.isMesh) { o.castShadow = false; o.material = o.material.clone(); o.material.emissive = new THREE.Color(0x4fdcff); o.material.emissiveIntensity = 0.3; } }); d.visible = false; this.scene.add(d);
+    this.drone = { g: d, pos: V(), zapT: 0 }; this.zapTo = V(); this.ropeTo = V();
+    const geo = new THREE.CylinderGeometry(0.035, 0.035, 1, 6, 1, true), line = col => { const l = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); l.visible = false; l.frustumCulled = false; this.scene.add(l); return l; };
+    this.zapLine = line(new THREE.Color(1.2, 2.6, 3.2)); this.rope = line(new THREE.Color(3, 2.2, 0.8));
+  }
+  stretch(mesh, a, b, w = 1) { const d = tmpS.copy(b).sub(a), len = d.length() || 1e-3; mesh.position.copy(a).addScaledVector(d, 0.5); mesh.quaternion.setFromUnitVectors(UP, d.multiplyScalar(1 / len)); mesh.scale.set(w, len, w); }
   shopState(p) {
     const S = this.S;
+    if (p.kind === 'stele') { const n = this.shieldN(), max = this.shieldMax(); return n >= max ? { name: 'Stèle des Veilleurs', desc: `Bouclier complet : ${max} coups encaissés.`, owned: true, plain: true, keep: true } : { name: 'Stèle des Veilleurs', desc: `Une énigme à résoudre contre un bouclier (${max} coups encaissés).`, plain: true, keep: true }; }
+    if (p.kind === 'boost') { const B = BOOSTS[p.id], left = S.boost[p.id] || 0, cost = this.boostCost(p.id); if (left > B.dur) return { name: B.name, desc: `Actif encore ${mmss(left)}. Déjà prolongé au maximum.`, cost, locked: true }; return { name: B.name, desc: left > 0 ? `Actif encore ${mmss(left)}. En racheter un le prolonge.` : B.desc, cost }; }
+    if (p.kind === 'gad') { // Un gadget n'apparaît qu'à son palier ; son niveau ne dépasse pas ce que l'archipel permet.
+      const Gd = GADGETS[p.id], lv = S.gad[p.id] || 0, max = Gd.cost.length, n = this.worldN(), many = max > 1;
+      if (!lv && (n < Gd.world || S.level < Gd.need)) return { name: Gd.name, owned: true, hidden: true };
+      if (lv >= max) return { name: Gd.name + (many ? ' ' + lv : ''), desc: Gd.desc(lv - 1), owned: true };
+      if (lv > n - Gd.world) return { name: Gd.name + ' ' + lv, desc: Gd.desc(lv - 1) + ` Niveau ${lv + 1} à l\u2019archipel ${roman(Gd.world + lv)}.`, owned: true };
+      return { name: Gd.name + (many ? ' ' + (lv + 1) : ''), desc: Gd.desc(lv), cost: Gd.cost[lv] };
+    }
     if (p.kind === 'tool') { const T = TOOLS[p.id]; if (S.tool >= p.id) return { name: T.name, desc: T.desc, owned: true }; if (S.tool < p.id - 1) return { name: T.name, desc: 'Il faut d\u2019abord : ' + TOOLS[p.id - 1].name + '.', cost: T.cost, locked: true }; return { name: T.name, desc: T.desc, cost: T.cost }; }
     if (p.id === 'forge') { const lv = S.up.forge || 0, cost = FORGE.cost(lv), tot = Math.pow(FORGE.step, lv + 1); if (S.tool < 4) return { name: FORGE.name, desc: 'Il faut d\u2019abord : ' + TOOLS[4].name + '.', cost, locked: true }; return { name: FORGE.name + ' ' + (lv + 1), desc: `Tous les outils frappent ${String(FORGE.step).replace('.', ',')} fois plus fort (total × ${tot >= 100 ? fmt(tot) : tot.toFixed(1).replace('.', ',')}). Sans limite.`, cost }; }
     const U = UPGRADES[p.id], lv = S.up[p.id], next = U.levels[lv + 1]; const many = U.levels.length > 2;
@@ -153,30 +203,88 @@ export class Game {
     return { name: U.name + (many ? ' ' + (lv + 2) : ''), desc: U.desc(next), cost: next.cost };
   }
   refreshShop() {
-    for (const p of this.pedestals) { const st = this.shopState(p); p.st = st; this.ui.setLabel(p.label, st, this.S.flux); p.item.visible = true; const dim = st.owned; p.item.traverse(o => { if (o.isMesh) { o.material.transparent = dim; o.material.opacity = dim ? 0.28 : 1; } }); p.ringMat.emissiveIntensity = st.owned ? 0.5 : st.locked ? 0.7 : 2; p.halo.visible = !st.owned; }
+    for (const p of this.pedestals) {
+      const st = this.shopState(p), hid = !!st.hidden; p.st = st;
+      if (p.hidden !== hid) { if (p.hidden === true && !this.shopQuiet) this.ui.toast('Nouveau à la Balise : ' + st.name, 'gold'); p.hidden = hid; p.g.visible = !hid; p.cyl.off = hid; }
+      if (hid) continue; this.ui.setLabel(p.label, st, this.S.flux); const dim = !!st.owned && !st.keep; if (p.dim !== dim) { p.dim = dim; p.item.traverse(o => { if (o.isMesh) { o.material.transparent = dim; o.material.opacity = dim ? 0.28 : 1; } }); }
+      p.ringMat.emissiveIntensity = st.owned ? 0.5 : st.locked ? 0.7 : 2; p.halo.visible = !st.owned;
+    }
     if (this.phare) this.ui.setLabel(this.phare.label, this.S.phare ? { name: 'Le Phare', desc: 'Rallumé.', owned: true } : this.bosses.locked() ? { name: 'Le Phare', desc: 'Tenu éteint par le Verrou de Vehl.', owned: true, plain: true } : { name: 'Rallumer le Phare', desc: 'Rend au ciel la lumière récoltée.', cost: this.phareCost() }, this.S.flux);
     this.refreshObjective();
   }
   refreshObjective() {
     const S = this.S; let txt = '';
-    const opts = this.pedestals.map(p => p.st).filter(st => st && !st.owned && !st.locked).sort((a, b) => a.cost - b.cost);
+    const opts = this.pedestals.filter(p => !p.hidden && p.kind !== 'boost' && p.kind !== 'stele').map(p => p.st).filter(st => st && !st.owned && !st.locked).sort((a, b) => a.cost - b.cost);
     if (S.sold === 0 && this.bagCount() === 0) txt = 'Frappez un cristal pour récolter des éclats';
     else if (S.sold === 0) txt = 'Portez les éclats à la Balise';
     else if (opts.length) txt = `Prochain achat : ${opts[0].name} — ${fmt(opts[0].cost)} ${FLUX}`;
     else if (!S.phare) txt = `Rallumez le Phare au sommet — ${fmt(this.phareCost())} ${FLUX}`;
     else txt = 'Phare rallumé. Le Passage, à son pied, mène à l\u2019archipel suivant.';
     if (this.race()) txt = 'Course : le premier au Phare, tout en haut, l\u2019emporte';
+    else { const d = this.defiState(); if (d && !d.done) txt += `\nDéfi : ${DEFIS[d.k].txt(DEFIS[d.k].n)} (${d.n}/${DEFIS[d.k].n}) · ${fmt(this.defiPrize(d.k))} ${FLUX}`; }
     this.ui.objective(txt);
+  }
+  // Défi de l'archipel : un objectif annexe, payé une fois. En coopération, l'hôte tient le compte.
+  defiState() {
+    const S = this.S, w = S.world || 1, k = this.world.spec.defi; if (this.race() || !k) return null;
+    if (!S.defi || S.defi.w !== w || S.defi.k !== k) S.defi = { w, k, n: k === 'gardiens' ? ['C', 'F', 'I'].filter(id => S.boss[id]).length : 0, done: false };
+    return S.defi;
+  }
+  defiPrize(k) { return Math.max(50, Math.round(this.phareCost() * DEFIS[k].part / 50) * 50); }
+  defi(kind, id) {
+    const d = this.defiState(); if (!d || d.done || d.k !== kind || (kind === 'gardiens' && id === 'S')) return;
+    if (this.guest()) { this.coop.send({ t: 'defi', k: kind }); return; }
+    d.n++;
+    if (d.n >= DEFIS[kind].n) { d.done = true; const prize = this.defiPrize(kind); this.S.flux += prize; this.ui.toast(`Défi réussi : +${fmt(prize)} ${FLUX}`, 'gold'); this.audio.chord([0, 4, 7, 12], { vol: 0.14, dur: 1.6 }); this.ui.bump('flux'); this.refreshShop(); this.syncHud(); }
+    else { this.ui.toast(`Défi : ${d.n} sur ${DEFIS[kind].n}`, 'cyan'); this.refreshObjective(); }
   }
   buy(p) {
     const S = this.S, st = p.st;
+    if (p.kind === 'stele') { this.openStele(); return; }
     if (st.owned) return; if (st.locked || S.flux < st.cost) { this.audio.play('ui', { vol: 0.7, rate: 0.5, jitter: 0 }); this.audio.thump(0.25, 70, 0.12); this.ui.denyLabel(p.label); this.ui.toast(st.locked ? st.desc : `Il manque ${fmt(st.cost - S.flux)} ${FLUX}`, 'warn'); return; }
-    S.flux -= st.cost; const top = tmpA.copy(p.pos).setY(2);
+    // En coopération, l'hôte tient la caisse : l'invité demande, l'hôte achète pour le groupe et renvoie l'état.
+    if (this.guest()) { this.coop.send({ t: 'buy', k: p.kind, id: p.id }); this.audio.play('confirm', { vol: 0.5 }); return; }
+    S.flux -= st.cost; this.grant(p, st); this.buyFx(p); this.refreshShop(); this.save.write(); this.syncHud();
+  }
+  // Ce que l'achat donne. Un boost ne vaut que pour le joueur qui l'a pris.
+  grant(p, st) {
+    const S = this.S;
     if (p.kind === 'tool') { S.tool = p.id; this.setTool(p.id); this.say('tool' + p.id); this.ui.toast('Nouvel outil : ' + TOOLS[p.id].name, 'gold'); }
+    else if (p.kind === 'boost') this.boost(p.id);
+    else if (p.kind === 'gad') { S.gad[p.id] = (S.gad[p.id] || 0) + 1; this.applyUpgrades(); if (p.id === 'drone') this.say('drone'); if (p.id === 'grappin') this.say('grappin'); this.ui.toast(st.name + ' acquis', 'gold'); }
     else { S.up[p.id] = (S.up[p.id] || 0) + 1; this.applyUpgrades(); if (p.id === 'bottes') this.say('bottes'); if (p.id === 'dash') this.say('dash'); this.ui.toast(st.name + ' acquis' + (p.id === 'sac' ? ` : ${this.bagCap()} éclats` : ''), 'gold'); }
+  }
+  boost(id) { const B = BOOSTS[id], S = this.S; S.boost[id] = Math.min(B.dur * 2, (S.boost[id] || 0) + B.dur); this.fxT = 0; this.ui.toast(`${B.name} : ${mmss(S.boost[id])}`, 'gold'); }
+  buyFx(p) {
+    const top = tmpA.copy(p.pos).setY(2);
     this.audio.play('confirm', { vol: 0.8 }); this.audio.play('level_up', { vol: 0.6, delay: 0.05 }); this.audio.chord([0, 2, 4, 7], { vol: 0.14, base: 62 + (p.kind === 'tool' ? 5 : 0) });
     this.particles.emit(top, { n: 60, color: p.col, speed: 6, life: 0.9, size: 0.24, gravity: -1, up: 2 }); this.rings.spawn(tmpB.copy(p.pos).setY(0.95), { color: p.col, r1: 5, dur: 0.6 });
-    this.trauma = Math.min(1, this.trauma + 0.3); this.ui.flash('#ffffff', 0.25); this.ui.bump('flux'); this.refreshShop(); this.save.write(); this.syncHud();
+    this.trauma = Math.min(1, this.trauma + 0.3); this.ui.flash('#ffffff', 0.25); this.ui.bump('flux');
+  }
+  // Achat demandé par un invité (coopération) : même contrôle que pour l'hôte. Renvoie 'boost' si l'invité doit l'activer chez lui.
+  buyFor(kind, id) {
+    const p = this.pedestals.find(q => q.kind === kind && q.id === id); if (!p || kind === 'stele') return null; const st = p.st = this.shopState(p), S = this.S;
+    if (st.owned || st.locked || st.hidden || !(S.flux >= st.cost)) return null; S.flux -= st.cost;
+    if (kind === 'boost') { this.refreshShop(); this.syncHud(); return { boost: id, name: st.name }; }
+    this.grant(p, st); this.buyFx(p); this.refreshShop(); this.save.write(); this.syncHud(); return { name: st.name };
+  }
+
+  // ---------- Stèle des Veilleurs : une énigme, un bouclier ----------
+  openStele() {
+    if (this.shieldN() >= this.shieldMax()) { this.ui.toast('Bouclier complet', 'cyan', 'plein'); return; }
+    this.riddle = enigme(this.worldN()); this.riddleLock = false; this.steleT = 0; this.audio.play('confirm', { vol: 0.6, rate: 0.8 }); this.ui.stele(this.riddle); this.say('stele');
+  }
+  answer(i) {
+    const r = this.riddle; if (!r || this.riddleLock || this.ui.modal !== 'stele' || !(i >= 0 && i < 4)) return; this.riddleLock = true;
+    if (i === r.ok) {
+      const S = this.S, max = this.shieldMax(); S.shield = { w: S.world || 1, n: max }; this.ui.steleResult(i, r.ok, `Juste. Le bouclier encaissera ${max} coups.`, true); this.steleT = 1.6; this.steleNext = 'close';
+      this.audio.play('level_up', { vol: 0.6 }); this.audio.chord([0, 4, 7, 12], { vol: 0.14, dur: 1.6, base: 62 }); this.ui.flash('#bfe8ff', 0.25); this.say('shield'); this.refreshShop(); this.save.write(); this.syncHud();
+    } else { this.ui.steleResult(i, r.ok, r.why, false); this.steleT = 9; this.steleNext = 'new'; this.audio.play('ui', { vol: 0.8, rate: 0.5, jitter: 0 }); this.audio.thump(0.3, 70, 0.15); }
+  }
+  // Après une erreur : une autre énigme (bouton « Autre énigme », ou d'elle-même au bout de quelques secondes).
+  steleStep() {
+    if (this.ui.modal !== 'stele') return; if (this.steleNext === 'close') { this.ui.closeModal(); this.riddle = null; return; }
+    this.riddle = enigme(this.worldN()); this.riddleLock = false; this.steleT = 0; this.ui.stele(this.riddle);
   }
 
   // ---------- Rampes de lancement (paliers de la Balise) ----------
@@ -260,7 +368,7 @@ export class Game {
     this.ui.target({ name: c.def.name, hp: Math.max(c.hp, 0) / c.def.hp });
   }
   shatter(c, pt) {
-    c.alive = false; c.cyl.off = true; c.respawn = c.def.respawn; c.given = 0; if (!c.boss) this.S.stats.crystals++;
+    c.alive = false; c.cyl.off = true; c.respawn = c.def.respawn / (this.boostOn('ardeur') ? 3 : 1); c.given = 0; if (!c.boss && !c.foe) { this.S.stats.crystals++; if (c.type === 'coeur') this.defi('coeurs'); }
     const p = c.center; this.particles.emit(p, { n: 70, color: c.def.color, speed: 9, up: 4, life: 0.9, size: 0.26, gravity: 12 }); this.particles.emit(p, { n: 24, color: 0xffffff, speed: 14, life: 0.35, size: 0.16, gravity: 2, boost: 3 });
     this.rings.spawn(tmpA.copy(c.g.position).setY(c.g.position.y + 0.08), { color: c.def.color, r1: 4.5 + c.h, dur: 0.55 });
     this.audio.play('p_break', { vol: 0.8, rate: 1.1 - c.h * 0.06, rev: 0.4 }); this.audio.play('kill', { vol: 0.5, rate: 0.8 }); this.audio.chord([0, 4, 7].map(s => s + Math.min(this.combo, 6)), { vol: 0.1, dur: 1.2, stagger: 0.04, base: 62 });
@@ -271,7 +379,7 @@ export class Game {
   resonate(c) {
     this.chaining = true; let n = 0;
     for (const o of this.crystals) {
-      if (o === c || o.boss || !o.alive || o.grow < 0.6 || !this.canHarvest(o) || o.center.distanceTo(c.center) > PERKS.reson.r) continue;
+      if (o === c || o.boss || o.foe || !o.alive || o.grow < 0.6 || !this.canHarvest(o) || o.center.distanceTo(c.center) > PERKS.reson.r) continue;
       o.hp -= o.def.hp * PERKS.reson.part; o.shake = 1; o.flash = 1; n++; const back = tmpB.copy(c.center).sub(o.center).normalize().clone();
       const frac = 1 - Math.max(o.hp, 0) / o.def.hp, due = o.hp <= 0 ? o.def.shards : Math.floor(frac * (o.def.shards - 1)); while (o.given < due) { this.spawnShard(o, o.center, back); o.given++; }
       this.particles.emit(o.center, { n: 12, color: o.def.color, speed: 5, up: 2, life: 0.5, size: 0.18, gravity: 10 }); if (o.hp <= 0) this.shatter(o, o.center);
@@ -279,11 +387,26 @@ export class Game {
     if (n) { this.rings.spawn(tmpA.copy(c.g.position).setY(c.g.position.y + 0.1), { color: 0x8dffc4, r1: PERKS.reson.r, dur: 0.5 }); this.audio.chord([7, 11, 14], { vol: 0.06, dur: 0.9, stagger: 0.03, base: 74 }); }
     this.chaining = false;
   }
-  // Coup reçu d'un Gardien : recul, une part du sac tombe au sol, courte invulnérabilité. Pas de points de vie, pas de mort.
+  // Dégâts sans geste du joueur (drone, onde de choc) : mêmes règles qu'un coup d'outil, retours plus discrets.
+  strike(c, dmg, from) {
+    if (!c.alive || c.grow < 0.6 || !this.canHarvest(c)) return false;
+    c.hp -= dmg; c.hits++; c.shake = 1; c.flash = 1; const back = tmpB.copy(from).sub(c.center).normalize().clone();
+    const frac = 1 - Math.max(c.hp, 0) / c.def.hp, due = c.hp <= 0 ? c.def.shards : Math.floor(frac * (c.def.shards - 1)); while (c.given < due) { this.spawnShard(c, c.center, back); c.given++; }
+    this.particles.emit(c.center, { n: 10, color: c.def.color, speed: 5, up: 2, life: 0.45, size: 0.18, gravity: 10 }); if (c.hp <= 0) this.shatter(c, c.center);
+    return true;
+  }
+  // Coup reçu d'un Gardien ou d'une sentinelle. Le bouclier l'encaisse s'il lui reste une charge ; sinon : recul, une part du sac
+  // tombe au sol, courte invulnérabilité. Pas de points de vie, pas de mort.
   hurt(dx, dz, force = 1) {
-    if (this.hurtT > 0 || this.rescue > 0) return false; this.hurtT = 1.3; const pl = this.player, S = this.S, l = Math.hypot(dx, dz) || 1;
+    if (this.hurtT > 0 || this.rescue > 0) return false; const sh = this.shieldN();
+    if (sh > 0) {
+      this.S.shield.n = sh - 1; this.hurtT = 1; this.trauma = Math.min(1, this.trauma + 0.35); this.ui.flash('#7fe9ff', 0.3); this.audio.play('impact', { vol: 0.7, rate: 1.5 }); this.audio.bell(this.audio.note(9, 62), { vol: 0.12, dur: 0.5 });
+      this.rings.spawn(tmpA.copy(this.player.pos).setY(this.player.pos.y + 0.1), { color: 0x7fe9ff, r1: 3.2, dur: 0.4 }); this.particles.emit(this.player.eye(tmpB), { n: 26, color: 0x7fe9ff, speed: 5, life: 0.45, size: 0.18, gravity: 2 });
+      if (sh === 1) { this.ui.toast('Bouclier épuisé : la Stèle en redonne un contre une énigme', 'warn'); this.refreshShop(); } this.syncHud(); return true;
+    }
+    this.hurtT = 1.3; const pl = this.player, S = this.S, l = Math.hypot(dx, dz) || 1; if (!this.race()) this.ui.toast('La Stèle des Veilleurs, près de la Balise, donne un bouclier', 'cyan', 'stelehint');
     pl.knock(dx / l * 4.4 * force, 5.2, dz / l * 4.4 * force); this.trauma = 1; this.ui.flash('#ff5a7a', 0.35); this.audio.play('hurt', { vol: 0.8 }); this.audio.thump(0.6, 60, 0.3);
-    let drop = Math.min(this.bagCount(), 2 + Math.floor(this.bagCount() * 0.15));
+    const n0 = this.bagCount(); let drop = Math.min(n0, 2 + Math.floor(n0 * 0.15)); if (n0 > 0 && S.bonus) S.bonus = Math.round(S.bonus * (n0 - drop) / n0);
     for (let i = S.bag.length - 1; i >= 0 && drop > 0; i--) while (S.bag[i] > 0 && drop > 0) { S.bag[i]--; drop--; const s = this.freeShard(); if (!s) continue; const a = Math.random() * 6.283, sp = 3 + Math.random() * 3; Object.assign(s, { on: true, type: i, x: pl.pos.x, y: pl.pos.y + 1.1, z: pl.pos.z, vx: Math.cos(a) * sp, vy: 5 + Math.random() * 3, vz: Math.sin(a) * sp, age: 0, state: 0, spin: Math.random() * 6, rest: 0, mt: 0, hold: 1.6 }); }
     this.particles.emit(pl.eye(tmpA), { n: 30, color: 0xff7aa8, speed: 6, life: 0.5, size: 0.2, gravity: 6 }); this.syncHud(); return true;
   }
@@ -293,18 +416,30 @@ export class Game {
     const a = Math.random() * 6.283, sp = 2.5 + Math.random() * 3.2; Object.assign(s, { hold: 0, on: true, type: CRYSTAL_ORDER.indexOf(c.type), x: c.center.x, y: c.center.y + 0.2, z: c.center.z, vx: Math.cos(a) * sp + back.x * 2.2, vy: 5.5 + Math.random() * 3.5, vz: Math.sin(a) * sp + back.z * 2.2, age: 0, state: 0, spin: Math.random() * 6, rest: 0, mt: 0 });
   }
   collect(s) {
-    const S = this.S; s.on = false; S.bag[s.type]++; this.pickCombo = this.pickT > 0 ? this.pickCombo + 1 : 0; this.pickT = 0.9; const step = Math.min(this.pickCombo, 13);
+    const S = this.S; s.on = false; S.bag[s.type]++; if (this.boostOn('afflux')) S.bonus = (S.bonus || 0) + CRYSTALS[CRYSTAL_ORDER[s.type]].value; this.pickCombo = this.pickT > 0 ? this.pickCombo + 1 : 0; this.pickT = 0.9; const step = Math.min(this.pickCombo, 13);
     this.audio.play('gem', { vol: 0.5, rate: 0.85 + step * 0.06, jitter: 0.01, gap: 0.03 }); this.audio.bell(this.audio.note(step, 74), { vol: 0.07, dur: 0.35 });
     this.ui.bump('bag'); this.syncHud(); if (S.sold === 0) this.refreshObjective();
     if (this.bagCount() >= this.bagCap()) { this.audio.play('ui', { vol: 0.8, rate: 0.7, jitter: 0, delay: 0.08 }); this.audio.play('ui', { vol: 0.8, rate: 0.55, jitter: 0, delay: 0.2 }); this.ui.toast('Sac plein : rentrez à la Balise', 'warn', 'full'); this.say('bagFull'); }
   }
 
   // ---------- Vente ----------
-  sell() {
+  // En coopération, l'hôte tient le compte commun : l'invité annonce sa vente, affiche ce qu'il a déjà versé, et l'état de l'hôte fait foi.
+  credit(value) { const S = this.S; if (this.guest()) { const q = ++this.sellSeq; this.pend.push({ q, value }); this.coop.send({ t: 'sell', v: value, q }); this.coopFlux(); return q; } return 0; }
+  coopFlux() {
+    let f = this.snap.f, s = this.snap.s; const sl = this.selling;
+    for (const e of this.pend) { const cur = !!sl && sl.q === e.q; if (!e.acked) { const paid = cur ? sl.paid : e.value; f += paid; s += paid; } else if (cur) { f -= sl.value - sl.paid; s -= sl.value - sl.paid; } }
+    this.S.flux = Math.max(0, f); this.S.sold = Math.max(0, s);
+  }
+  sell(remote) {
     const S = this.S, n = this.bagCount(); if (!n || this.selling) return; const value = this.bagValue(); const orbs = Math.min(n, 40), list = [];
+    if (remote) { // Relais de poche : le sac est vendu sur place, d'un coup.
+      S.bag.fill(0); S.bonus = 0; this.relaisCd = GADGETS.relais.cd[Math.max(0, (S.gad.relais || 1) - 1)]; if (!this.credit(value)) { S.flux += value; S.sold += value; }
+      const up = this.player.eye(tmpA); this.particles.emit(up, { n: 70, color: 0x7fe9ff, speed: 5, up: 9, life: 1, size: 0.22, gravity: -3 }); this.rings.spawn(tmpB.copy(this.player.pos).setY(this.player.pos.y + 0.1), { color: 0x7fe9ff, r1: 6, dur: 0.6 });
+      this.audio.chord([0, 4, 7, 12], { vol: 0.14, dur: 1.4 }); this.audio.play('level_up', { vol: 0.4 }); this.ui.toast(`Relais : +${fmt(value)} ${FLUX}`, 'gold'); this.ui.bump('flux'); this.checkLevel(); this.refreshShop(); this.save.write(); this.syncHud(); return;
+    }
     const from = this.player.eye(tmpA).clone().add(V(0, -0.45, 0));
     for (let i = 0; i < orbs; i++) { let k = Math.floor(i / orbs * n), type = 0; for (let j = 0, acc = 0; j < S.bag.length; j++) { acc += S.bag[j]; if (k < acc) { type = j; break; } } list.push({ t: -(Math.pow(i / orbs, 0.7) * Math.min(2.2, 0.35 + orbs * 0.06)), type, from: from.clone(), side: V((Math.random() - 0.5) * 5, 1.5 + Math.random() * 3, (Math.random() - 0.5) * 5), done: false }); }
-    this.selling = { list, value, paid: 0, per: value / orbs, n: 0, orbs, first: S.sold === 0 }; S.bag.fill(0); this.audio.play('confirm', { vol: 0.6 }); this.syncHud();
+    this.selling = { list, value, paid: 0, per: value / orbs, n: 0, orbs, first: S.sold === 0, q: 0 }; S.bag.fill(0); S.bonus = 0; this.selling.q = this.credit(value); this.audio.play('confirm', { vol: 0.6 }); this.syncHud();
   }
   updateSell(dt) {
     const sl = this.selling; if (!sl) return; const S = this.S; let all = true;
@@ -313,7 +448,7 @@ export class Game {
       // Courbe de Bézier vers le cœur de la Balise.
       const a = o.from, c = this.beaconCorePos, bx = (a.x + c.x) / 2 + o.side.x, by = Math.max(a.y, c.y) + o.side.y, bz = (a.z + c.z) / 2 + o.side.z, i1 = (1 - e) * (1 - e), i2 = 2 * (1 - e) * e, i3 = e * e;
       o.x = a.x * i1 + bx * i2 + c.x * i3; o.y = a.y * i1 + by * i2 + c.y * i3; o.z = a.z * i1 + bz * i2 + c.z * i3;
-      if (u >= 1) { o.done = true; sl.n++; const add = Math.floor(sl.value * sl.n / sl.orbs) - sl.paid; sl.paid += add; S.flux += add; S.sold += add; this.beaconPulse = 1; const st = Math.min(Math.floor(sl.n / sl.orbs * 13), 13);
+      if (u >= 1) { o.done = true; sl.n++; const add = Math.floor(sl.value * sl.n / sl.orbs) - sl.paid; sl.paid += add; if (this.guest()) this.coopFlux(); else { S.flux += add; S.sold += add; } this.beaconPulse = 1; const st = Math.min(Math.floor(sl.n / sl.orbs * 13), 13);
         this.audio.play(sl.n % 2 ? 'coin' : 'p_coin', { vol: 0.45, rate: 0.8 + st * 0.05, jitter: 0.01, gap: 0.025 }); this.audio.bell(this.audio.note(st, 62), { vol: 0.06, dur: 0.3 });
         this.particles.emit(this.beaconCorePos, { n: 5, color: this.shardCol[o.type], speed: 4, life: 0.4, size: 0.16, gravity: 0, boost: 1 }); this.ui.bump('flux'); this.syncHud(); }
     }
@@ -324,28 +459,41 @@ export class Game {
       if (sl.first) this.say('firstSale'); this.checkLevel(); this.refreshShop(); this.save.write(); this.syncHud();
     }
   }
-  checkLevel() {
-    const S = this.S; while (S.level < BEACON.length - 1 && S.sold >= BEACON[S.level + 1].need) { S.level++; this.levelUp(S.level); }
+  // remote : en coopération, le palier vient de la vente d'un autre joueur. Il s'annonce sans interrompre celui qui joue ailleurs.
+  checkLevel(remote) {
+    const S = this.S; if (this.guest()) return; // le palier commun vient de l'hôte
+    while (S.level < BEACON.length - 1 && S.sold >= BEACON[S.level + 1].need) { S.level++; this.levelUp(S.level, remote); }
   }
-  levelUp(lv) {
-    const b = BEACON[lv]; this.cine = 4.2; this.ui.letterbox(true); this.ui.chapter(b.chapter, b.title, b.sub); this.say('level' + lv);
-    this.audio.thump(0.7, 55, 0.9); this.audio.whoosh({ dur: 1.6, f0: 200, f1: 3000, vol: 0.2 }); this.audio.chord([0, 2, 4, 7, 9, 12], { vol: 0.14, dur: 3, stagger: 0.12, base: 50 });
-    this.trauma = 1; this.world.skyMat.uniforms.uGlow.value = 0.4; this.ui.flash('#ffffff', 0.3);
+  levelUp(lv, remote) {
+    const b = BEACON[lv];
+    if (remote) { this.ui.toast(`Balise, palier ${lv} : ${b.sub}`, 'gold'); this.audio.chord([0, 4, 7, 12], { vol: 0.12, dur: 2, base: 50 }); this.world.skyMat.uniforms.uGlow.value = 0.3; }
+    else {
+      this.cine = 4.2; this.ui.letterbox(true); this.ui.chapter(b.chapter, b.title, b.sub); this.say('level' + lv);
+      this.audio.thump(0.7, 55, 0.9); this.audio.whoosh({ dur: 1.6, f0: 200, f1: 3000, vol: 0.2 }); this.audio.chord([0, 2, 4, 7, 9, 12], { vol: 0.14, dur: 3, stagger: 0.12, base: 50 });
+      this.trauma = 1; this.world.skyMat.uniforms.uGlow.value = 0.4; this.ui.flash('#ffffff', 0.3);
+    }
     const pad = this.pads[lv - 1]; if (pad) { this.particles.emit(tmpA.copy(pad.pos).setY(1), { n: 120, color: 0x7fe9ff, speed: 8, up: 6, life: 1.4, size: 0.26, gravity: 2 }); this.rings.spawn(tmpB.copy(pad.pos).setY(0.3), { color: 0x7fe9ff, r1: 9, dur: 1.2 }); this.ui.toast(`Rampe ouverte : ${pad.name}`, 'gold'); }
     this.rings.spawn(tmpC.copy(this.beaconPos).setY(0.6), { color: 0xffffff, r1: 30, dur: 1.6 });
   }
-  relight() {
-    const S = this.S, cost = this.phareCost(); if (S.phare) return;
+  // remote : demandé par un invité (coopération). L'hôte paie sur le Flux commun, sans cinématique chez lui.
+  relight(remote) {
+    const S = this.S, cost = this.phareCost(); if (S.phare) return; if (remote && (this.bosses.locked() || S.flux < cost)) return;
     if (this.bosses.locked()) { this.audio.thump(0.25, 70, 0.12); this.ui.denyLabel(this.phare.label); this.ui.toast('Le Verrou de Vehl tient le Phare éteint', 'warn', 'verrou'); return; }
     if (S.flux < cost) { this.audio.thump(0.25, 70, 0.12); this.ui.denyLabel(this.phare.label); this.ui.toast(`Il manque ${fmt(cost - S.flux)} ${FLUX}`, 'warn'); return; }
-    S.flux -= cost; S.phare = true; this.gate.g.visible = true; this.lightPhare(false); this.cine = 7; this.ui.letterbox(true); this.trauma = 1; this.ui.flash('#fff6dd', 0.9);
+    if (this.guest()) { this.coop.send({ t: 'phare' }); return; }
+    S.flux -= cost; S.phare = true; this.relightFx(remote); this.refreshShop(); this.save.write(); this.syncHud();
+  }
+  relightFx(remote) {
+    if (remote) { this.gate.g.visible = true; this.lightPhare(false); this.ui.toast('Le Phare est rallumé : le Passage s\u2019ouvre à son pied', 'gold'); this.audio.chord([0, 4, 7, 12, 16], { vol: 0.14, dur: 3, base: 50 }); this.ui.flash('#fff6dd', 0.3); return; }
+    this.gate.g.visible = true; this.lightPhare(false); this.cine = 7; this.ui.letterbox(true); this.trauma = 1; this.ui.flash('#fff6dd', 0.9);
     this.audio.thump(0.9, 45, 1.6); this.audio.whoosh({ dur: 2.6, f0: 150, f1: 5000, vol: 0.3 }); this.audio.chord([0, 2, 4, 7, 9, 12, 14], { vol: 0.18, dur: 5, stagger: 0.18, base: 50 });
     this.particles.emit(tmpA.copy(this.phare.pos).setY(this.phare.pos.y + 14), { n: 300, color: 0xfff1c9, speed: 16, up: 6, life: 2.2, size: 0.34, gravity: 2 });
-    this.say('ending', true); this.ui.chapter('✦', 'LE PHARE', 'La carte était fausse.'); this.refreshShop(); this.save.write(); this.syncHud(); this.endT = 9;
+    this.say('ending', true); this.ui.chapter('✦', 'LE PHARE', 'La carte était fausse.'); this.endT = 9;
   }
 
-  advance() {
-    const S = this.S; this.flushSale(); S.world = (S.world || 1) + 1; S.seed = 1 + Math.floor(Math.random() * 0x7ffffffe); S.phare = false; S.pos = null; S.yaw = 0; S.boss = {};
+  // to : en coopération, l'invité suit l'hôte sur l'archipel qu'il annonce.
+  advance(to) {
+    const S = this.S; this.flushSale(); S.world = to ? to.w : (S.world || 1) + 1; S.seed = to ? to.seed : 1 + Math.floor(Math.random() * 0x7ffffffe); S.phare = false; S.pos = null; S.yaw = 0; S.boss = {}; S.shield = null; S.defi = null;
     for (const k of Object.keys(S.seen)) if (k.slice(0, 3) === 'isl') delete S.seen[k];
   }
 
@@ -355,21 +503,25 @@ export class Game {
     const p = this.player.pos, dir = this.camera.getWorldDirection(tmpB); let best = null, bd = 1e9;
     const consider = (pos, range, o) => { const dx = pos.x - p.x, dz = pos.z - p.z, d = Math.hypot(dx, dz); if (d > range || Math.abs(pos.y - p.y) > 3) return; const facing = d < 1.2 ? 1 : (dx * dir.x + dz * dir.z) / d; if (facing < 0.2) return; const score = d - facing * 1.5; if (score < bd) { bd = score; best = o; } };
     if (this.bagCount() > 0 && !this.selling) consider(this.beaconPos, 6.5, { kind: 'sell' });
-    for (const ped of this.pedestals) consider(ped.pos, 3.6, { kind: 'buy', ped });
+    for (const ped of this.pedestals) if (!ped.hidden) consider(ped.pos, ped.kind === 'stele' ? 4.2 : 3.6, { kind: 'buy', ped });
     for (const t of this.world.terminals) consider(t.pos, 2.8, { kind: 'term', t });
     if (!this.S.phare) consider(this.phare.pos, 6.5, { kind: 'phare' }); else consider(this.gate.pos, 3.6, { kind: 'gate' });
+    // Relais de poche : sac au moins à moitié plein, loin de la Balise.
+    if (!best && this.S.gad.relais > 0 && this.relaisCd <= 0 && !this.selling && this.bagCount() >= this.bagCap() * 0.5 && Math.hypot(p.x - this.beaconPos.x, p.z - this.beaconPos.z) > 30) best = { kind: 'relais' };
     return best;
   }
   promptFor(it) {
     if (!it) return null; const k = '<kbd>E</kbd> ';
     if (it.kind === 'sell') return k + `Vendre ${this.bagCount()} éclats — <b>${fmt(this.bagValue())} ${FLUX}</b>`;
+    if (it.kind === 'relais') return k + `Relais de poche : vendre ${this.bagCount()} éclats — <b>${fmt(this.bagValue())} ${FLUX}</b>`;
+    if (it.kind === 'buy' && it.ped.kind === 'stele') return it.ped.st.owned ? 'Stèle des Veilleurs — bouclier complet' : k + 'Répondre à l\u2019énigme de la Stèle';
     if (it.kind === 'buy') { const st = it.ped.st; return st.owned ? `${st.name} — acquis` : st.locked ? `${st.name} — verrouillé` : k + `Acheter ${st.name} — <b class="${this.S.flux >= st.cost ? '' : 'no'}">${fmt(st.cost)} ${FLUX}</b>`; }
     if (it.kind === 'term') return k + 'Lire le terminal';
     if (it.kind === 'phare') return this.bosses.locked() ? 'Le Phare — tenu éteint par le Verrou de Vehl' : k + `Rallumer le Phare — <b class="${this.S.flux >= this.phareCost() ? '' : 'no'}">${fmt(this.phareCost())} ${FLUX}</b>`;
     if (it.kind === 'gate') return k + 'Prendre le Passage vers l\u2019archipel suivant';
   }
   interact(it) {
-    if (!it) return; if (it.kind === 'sell') this.sell(); else if (it.kind === 'buy') this.buy(it.ped); else if (it.kind === 'phare') this.relight(); else if (it.kind === 'gate') { if (this.onGate) this.onGate(); }
+    if (!it) return; if (it.kind === 'sell') this.sell(); else if (it.kind === 'buy') this.buy(it.ped); else if (it.kind === 'relais') this.sell(true); else if (it.kind === 'phare') this.relight(); else if (it.kind === 'gate') { if (this.guest()) { this.coop.send({ t: 'gate' }); this.ui.toast('Passage demandé : le groupe part ensemble', 'cyan', 'gate'); } else if (this.onGate) this.onGate(); }
     else if (it.kind === 'term') { const T = TERMINALS[it.t.idx]; this.audio.play('confirm', { vol: 0.6, rate: 0.8 }); this.ui.terminal(T.title, T.text); this.S.seen[it.t.id] = 1; }
   }
 
@@ -388,7 +540,7 @@ export class Game {
     if (this.rescue > 0) return; this.rescue = 1.0; this.S.stats.falls++; this.audio.play('p_fall', { vol: 0.6 }); this.audio.whoosh({ dur: 0.9, f0: 2500, f1: 200, vol: 0.2 }); this.ui.fade(true);
   }
 
-  syncHud() { const S = this.S; this.ui.hud({ flux: S.flux, bag: this.bagCount(), cap: this.bagCap(), alt: Math.max(0, this.player.pos.y), best: S.best, sold: S.sold, level: S.level, next: S.level < BEACON.length - 1 ? BEACON[S.level + 1].need : null, prev: BEACON[S.level].need, phare: S.phare, world: S.world || 1, wname: this.world.spec.name, race: this.race(), goal: this.world.byId('S').y, raceTxt: this.raceTxt }); }
+  syncHud() { const S = this.S; this.ui.hud({ flux: S.flux, bag: this.bagCount(), cap: this.bagCap(), alt: Math.max(0, this.player.pos.y), best: S.best, sold: S.sold, level: S.level, next: S.level < BEACON.length - 1 ? BEACON[S.level + 1].need : null, prev: BEACON[S.level].need, phare: S.phare, world: S.world || 1, wname: this.world.spec.name, race: this.race(), goal: this.world.byId('S').y, raceTxt: this.raceTxt, law: this.law().name, coop: this.coop ? this.coop.count() : 0, shield: this.race() ? null : { n: this.shieldN(), max: this.shieldMax() }, fx: Object.keys(BOOSTS).filter(k => this.boostOn(k)).map(k => BOOSTS[k].name + ' ' + mmss(S.boost[k])).join(' · ') }); }
 
   // ---------- Boucle ----------
   update(dt, t, input, playing) {
@@ -398,27 +550,38 @@ export class Game {
     if (this.cine > 0) { this.cine -= dt; if (this.cine <= 0) this.ui.letterbox(false); }
     if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) { this.ui.ending({ time: S.play, crystals: S.stats.crystals, falls: S.stats.falls, best: S.best, world: S.world || 1 }); this.say('passage'); } }
     this.updateLines(dt);
+    if (playing) {
+      // Boosts : le temps de jeu les use. L'affichage et l'étiquette de l'étal suivent, une fois par seconde.
+      let on = false; for (const k in BOOSTS) if (S.boost[k] > 0) { S.boost[k] = Math.max(0, S.boost[k] - dt); on = true; if (!S.boost[k]) { this.ui.toast(BOOSTS[k].name + ' terminé', 'warn'); this.fxT = 0; } }
+      this.fxT -= dt; if (this.fxT <= 0 && (on || this.fxOn)) { this.fxT = 1; this.fxOn = on; for (const p of this.pedestals) if (p.kind === 'boost') { p.st = this.shopState(p); this.ui.setLabel(p.label, p.st, S.flux); } this.syncHud(); }
+      this.relaisCd -= dt; this.ondeCd -= dt; this.grapCd -= dt;
+      if (this.steleT > 0) { this.steleT -= dt; if (this.steleT <= 0) this.steleStep(); }
+    }
     if (playing) { S.play += dt; if (pl.pos.y > S.best) S.best = pl.pos.y; if (pl.gliding && Math.random() < dt * 30) this.particles.emit(tmpA.set(pl.pos.x + (Math.random() - 0.5) * 1.2, pl.pos.y + 0.2, pl.pos.z + (Math.random() - 0.5) * 1.2), { n: 1, color: 0xffd98a, speed: 0.4, up: 1.5, life: 0.5, size: 0.12, gravity: -1 }); }
     // Rappel par la Balise après une chute dans les nuages.
     if (this.rescue > 0) { this.rescue -= dt; if (this.rescue <= 0.5 && !this.rescued) { this.rescued = true; const sf = (S.perk.rappel || this.race()) && this.safe && this.safe.id !== 'H' ? this.safe : null; this.rescuedTo = sf; if (sf) pl.teleport(V(sf.x, sf.y, sf.z)); else pl.teleport((this.spawnAt || this.world.anchors.spawn).clone().setY(0.2), 0); this.pitchReset = true; } if (this.rescue <= 0) { this.rescue = 0; this.rescued = false; this.ui.fade(false); this.ui.toast(this.rescuedTo ? 'Rappel : ' + this.rescuedTo.name : 'La Balise vous a rappelé', 'cyan', 'fall'); if (!this.race()) this.say('fall'); a.chord([7, 4, 0], { vol: 0.09 }); } }
 
     // Cristaux : secousse, éclat, repousse.
     for (const c of this.crystals) {
-      if (c.boss) continue;
+      if (c.boss || c.foe) continue;
       if (!c.alive) { c.grow = damp(c.grow, 0, 16, dt); c.respawn -= dt; if (c.respawn <= 0) { c.alive = true; c.hp = c.def.hp; c.hits = 0; c.cyl.off = false; if (c.center.distanceTo(pl.pos) < 30) { a.bell(a.note(4, 74), { vol: 0.05, dur: 0.8 }); this.particles.emit(c.center, { n: 20, color: c.def.color, speed: 2, up: 2, life: 0.9, size: 0.18, gravity: -1 }); } } }
       else c.grow = damp(c.grow, 1, 5, dt);
       c.shake = damp(c.shake, 0, 9, dt); c.flash = damp(c.flash, 0, 7, dt);
       const dmgS = 0.78 + 0.22 * (c.hp / c.def.hp), sq = 1 + c.shake * 0.16 * Math.sin(t * 60), base = c.grow * dmgS;
       c.g.scale.set(base * (2 - sq), base * sq, base * (2 - sq)); c.g.visible = c.grow > 0.02;
-      c.g.rotation.z = c.shake * 0.07 * Math.sin(t * 73); c.mat.emissiveIntensity = 0.36 + 0.1 * Math.sin(t * 1.7 + c.center.x) + c.flash * 1.4 + (c === this.target ? 0.22 : 0);
+      c.g.rotation.z = c.shake * 0.07 * Math.sin(t * 73); c.mat.emissiveIntensity = (0.36 + 0.1 * Math.sin(t * 1.7 + c.center.x)) * this.glowK + c.flash * 1.4 + (c === this.target ? 0.22 : 0);
     }
 
-    this.hurtT -= dt; this.bosses.update(dt, t, playing);
+    this.hurtT -= dt; this.bosses.update(dt, t, playing); this.sentinels.update(dt, t, playing);
     const gt = this.gate; if (gt.g.visible) { gt.ring.rotation.z = t * 0.5; gt.veil.material.opacity = 0.26 + Math.sin(t * 2.3) * 0.08; }
     // Visée et récolte.
-    const tgt = playing && !this.ui.modal ? this.aim() : (this.target = null);
-    if (tgt !== this.lastTarget) { this.lastTarget = tgt; this.ui.target(tgt ? { name: tgt.def.name, hp: tgt.hp / tgt.def.hp, locked: !this.canHarvest(tgt), need: TOOLS[tgt.def.tier].name } : null); }
+    const free = playing && !this.ui.modal, tgt = free ? this.aim() : (this.target = null);
+    // Sans cristal en vue, le viseur montre l'ancre que le grappin attraperait.
+    this.grab = free && !tgt ? this.grabTarget() : null; const shown = tgt || this.grab;
+    if (shown !== this.lastTarget) { this.lastTarget = shown; this.ui.target(tgt ? { name: tgt.def.name, hp: tgt.hp / tgt.def.hp, locked: !this.canHarvest(tgt), need: TOOLS[tgt.def.tier].name } : this.grab ? { name: 'Ancre : ' + this.grab.name, hp: 1 } : null); }
     this.updateTool(dt, input, playing);
+    if (free) { if (input.consume('onde')) this.shock(); if (input.consume('grap')) this.grapple(); }
+    this.updateGadgets(dt, t, playing);
 
     // Éclats.
     this.updateShards(dt);
@@ -430,11 +593,11 @@ export class Game {
     this.beaconCoreMat.emissiveIntensity = 0.5 + bs * 2.2 + this.beaconPulse * 4; this.beaconLight.intensity = 7 + bs * 20 + this.beaconPulse * 26;
     this.beaconBeam.material.uniforms.uStrength.value = bs * 0.8 + this.beaconPulse * 0.3; this.beaconBeam.material.uniforms.uTime.value = t; this.beaconArcs.forEach((arc, i) => { arc.rotation.set(t * (0.5 + i * 0.2) + i, t * (0.35 + i * 0.15), i * 1.3); });
     const ph = this.phare; ph.core.rotation.y = t * 0.6; if (ph.lit > 0) { ph.lit = Math.min(1, ph.lit + dt * 0.4); ph.beam.material.uniforms.uStrength.value = 2.4 * ph.lit; ph.beam.material.uniforms.uTime.value = t; ph.light.intensity = 700 * ph.lit; }
-    for (const p of this.pedestals) { p.holder.rotation.y = t * 0.9; p.holder.position.y = 2.0 + Math.sin(t * 1.6 + p.pos.x) * 0.12; p.halo.material.uniforms.uTime.value = t; }
+    for (const p of this.pedestals) { if (p.hidden) continue; if (p.holder) { p.holder.rotation.y = t * 0.9; p.holder.position.y = 2.0 + Math.sin(t * 1.6 + p.pos.x) * 0.12; } p.halo.material.uniforms.uTime.value = t; }
     for (const pad of this.pads) {
       const on = S.level >= pad.level; pad.col.visible = on; pad.mat.emissiveIntensity = on ? 2.2 + Math.sin(t * 4) * 0.6 : 0.12; pad.col.material.uniforms.uTime.value = t; pad.cool -= dt;
       if (on && playing && pad.cool <= 0 && pl.grounded && Math.hypot(pl.pos.x - pad.pos.x, pl.pos.z - pad.pos.z) < 1.25) {
-        const T = pad.T, v = tmpA.copy(pad.target).sub(pl.pos).multiplyScalar(1 / T); v.y += 0.5 * PLAYER.G * T; pl.launch(v.clone()); pad.cool = 2;
+        const T = pad.T, v = tmpA.copy(pad.target).sub(pl.pos).multiplyScalar(1 / T); v.y += 0.5 * PLAYER.G * pl.gravK * T; pl.launch(v.clone()); pad.cool = 2;
         a.whoosh({ dur: 0.9, f0: 250, f1: 4000, vol: 0.3 }); a.thump(0.6, 60, 0.4); a.play('dash', { vol: 0.6, rate: 0.7 }); a.chord([0, 7, 12], { vol: 0.09, stagger: 0.1 }); this.trauma = 0.7; this.fovKick = 14;
         this.particles.emit(tmpB.copy(pad.pos).setY(0.6), { n: 90, color: 0x7fe9ff, speed: 7, up: 9, life: 1, size: 0.26, gravity: 3 }); this.rings.spawn(tmpC.copy(pad.pos).setY(0.3), { color: 0x7fe9ff, r1: 7, dur: 0.6 });
       }
@@ -451,6 +614,62 @@ export class Game {
     const fallSp = Math.max(0, -pl.vel.y - 6) / 40, wind = 0.035 + clamp(pl.pos.y / 90, 0, 1) * 0.07 + clamp(fallSp, 0, 1) * 0.5 + (pl.launched ? 0.25 : 0) + clamp((pl.speed - 9) / 30, 0, 0.2);
     a.setWind(playing ? wind : 0.02, clamp(pl.pos.y / 100 + fallSp, 0, 1)); a.setMood(this.ring >= 3 ? 3 : this.ring || 0, this.intensity);
     this.chirpT = (this.chirpT || 3) - dt; if (this.chirpT <= 0) { this.chirpT = 3 + Math.random() * 7; if (playing && pl.pos.y < 45) a.chirp(); }
+  }
+
+  // Onde de choc (R) : frappe tout ce qui se tient autour du joueur, cristaux, sentinelles, éclats de Gardien.
+  shock() {
+    const S = this.S, lv = (S.gad.onde | 0) - 1; if (lv < 0 || !this.canOnde) return; if (this.ondeCd > 0) { this.ui.toast(`Onde de choc : encore ${Math.ceil(this.ondeCd)} s`, 'warn', 'ondecd'); return; }
+    const Gd = GADGETS.onde, R = Gd.r[lv], T = this.tool(), dmg = Gd.mul[lv] * (T.beam ? T.dps * 0.25 : T.dmg) * this.power(), pl = this.player, from = pl.eye(tmpA).clone(); this.ondeCd = Gd.cd[lv];
+    for (const c of this.crystals.slice()) if (c.alive && Math.abs(c.center.y - from.y) < 5 && Math.hypot(c.center.x - from.x, c.center.z - from.z) < R + c.rad) this.strike(c, dmg, from);
+    const feet = tmpB.copy(pl.pos).setY(pl.pos.y + 0.12); this.rings.spawn(feet, { color: 0xc19bff, r0: 0.6, r1: R, dur: 0.45, boost: 2 }); this.rings.spawn(feet, { color: 0xffffff, r0: 0.3, r1: R * 0.6, dur: 0.3 });
+    this.particles.emit(feet, { n: 70, color: 0xc19bff, speed: R * 1.6, up: 1.5, life: 0.5, size: 0.24, gravity: 3 }); this.audio.thump(0.7, 58, 0.4); this.audio.whoosh({ dur: 0.45, f0: 1800, f1: 200, vol: 0.25 }); this.audio.play('dash', { vol: 0.5, rate: 0.6 });
+    this.trauma = Math.min(1, this.trauma + 0.55); this.fovKick = Math.max(this.fovKick, 5); this.ui.flash('#c19bff', 0.14);
+  }
+  // Grappin (G) : l'ancre visée, à portée et près du centre de l'écran.
+  grabTarget() {
+    if (!this.canGrap) return null; const eye = this.player.eye(tmpA), dir = this.camera.getWorldDirection(tmpB), R = GADGETS.grappin.range[0]; let best = null, bd = 0.955;
+    for (const g of this.world.grabs) { const ox = g.pos.x - eye.x, oy = g.pos.y - eye.y, oz = g.pos.z - eye.z, d = Math.hypot(ox, oy, oz); if (d > R || d < 5) continue; const dot = (ox * dir.x + oy * dir.y + oz * dir.z) / d; if (dot > bd) { bd = dot; best = g; } }
+    return best;
+  }
+  grapple() {
+    if (!this.canGrap || this.grapCd > 0) return; const g = this.grab || this.grabTarget(), pl = this.player;
+    if (!g) { this.ui.toast(`Grappin : visez un anneau doré, à moins de ${GADGETS.grappin.range[0]} m`, 'warn', 'grapno'); this.audio.play('ui', { vol: 0.6, rate: 0.5, jitter: 0 }); return; }
+    // Le grappin tire le joueur le long d'une courbe jusqu'au point de pose, juste derrière l'ancre. Le trajet est imposé :
+    // rien ne l'arrête en route, ni une plateforme au-dessus de la tête, ni le bord de l'île visée.
+    const d = tmpC.copy(g.land).sub(pl.pos).length(), T = clamp(d / 27, 0.7, 2.4);
+    this.zip = { a: pl.pos.clone(), b: g.land.clone(), T, t: 0, h: clamp(d * 0.1, 1.5, 5) }; pl.launch(tmpC.set(0, 0, 0)); this.grapCd = T + 1.2; this.ropeTo.copy(g.pos); this.ropeT = T;
+    this.audio.play('shoot', { vol: 0.5, rate: 1.4 }); this.audio.whoosh({ dur: 0.7, f0: 300, f1: 3600, vol: 0.25 }); this.fovKick = 11; this.trauma = Math.min(1, this.trauma + 0.3);
+    this.particles.emit(g.pos, { n: 30, color: 0xffd98a, speed: 4, life: 0.5, size: 0.2, gravity: 0 }); this.ui.toast('Grappin : ' + g.name, 'cyan', 'grap' + g.b);
+  }
+  updateGadgets(dt, t, playing) {
+    const S = this.S, pl = this.player, dr = this.drone, has = playing && !this.race() && S.gad.drone > 0; dr.g.visible = has;
+    const z = this.zip;
+    if (z && this.rescue > 0) this.zip = null;
+    else if (z) { // montée rapide d'abord, puis glissade jusqu'à la pose
+      z.t += dt; const s = Math.min(1, z.t / z.T), u = s * s * (3 - 2 * s), e = 1 - (1 - u) * (1 - u);
+      pl.pos.set(z.a.x + (z.b.x - z.a.x) * u, z.a.y + (z.b.y - z.a.y) * e + z.h * 4 * u * (1 - u), z.a.z + (z.b.z - z.a.z) * u); pl.vel.set(0, 0, 0); pl.launched = true; pl.grounded = false;
+      if (s >= 1) { this.zip = null; pl.launched = false; pl.vel.set((z.b.x - z.a.x) / z.T * 0.2, -1, (z.b.z - z.a.z) / z.T * 0.2); }
+    }
+    if (has) { // Drone récolteur : devant l'épaule droite ; une décharge par seconde sur le cristal visé, sinon sur le plus proche.
+      const sy = Math.sin(pl.yaw), cy = Math.cos(pl.yaw); tmpA.set(pl.pos.x - sy * 1.7 + cy * 1.5, pl.pos.y + 2.5 + Math.sin(t * 2.1) * 0.12, pl.pos.z - cy * 1.7 - sy * 1.5);
+      if (dr.pos.distanceTo(tmpA) > 30) dr.pos.copy(tmpA); else { dr.pos.x = damp(dr.pos.x, tmpA.x, 5, dt); dr.pos.y = damp(dr.pos.y, tmpA.y, 5, dt); dr.pos.z = damp(dr.pos.z, tmpA.z, 5, dt); }
+      dr.g.position.copy(dr.pos); dr.g.rotation.y = pl.yaw + Math.PI; dr.zapT -= dt;
+      if (dr.zapT <= 0 && !this.ui.modal) {
+        dr.zapT = 1; const lv = S.gad.drone - 1, R = GADGETS.drone.range[lv]; let c = this.target && this.canHarvest(this.target) ? this.target : null;
+        if (!c) { let bd = R; for (const o of this.crystals) { if (o.boss || o.foe || !o.alive || o.grow < 0.6 || !this.canHarvest(o)) continue; const d = o.center.distanceTo(pl.pos); if (d < bd) { bd = d; c = o; } } }
+        if (c) { const T = this.tool(), dmg = GADGETS.drone.zap[lv] * (T.beam ? T.dps * 0.5 : T.dmg * 1.5) * this.power(); this.zapTo.copy(c.center); this.zapT = 0.16; this.strike(c, dmg, dr.pos); this.audio.play('shoot', { vol: 0.1, rate: 1.9, gap: 0.2 }); }
+      }
+    }
+    this.zapT -= dt; this.zapLine.visible = has && this.zapT > 0; if (this.zapLine.visible) { this.stretch(this.zapLine, dr.pos, this.zapTo); this.zapLine.material.opacity = this.zapT / 0.16 * 0.9; }
+    this.ropeT -= dt; this.rope.visible = playing && this.ropeT > 0; if (this.rope.visible) { this.stretch(this.rope, tmpA.set(pl.pos.x, pl.pos.y + 1.1, pl.pos.z), this.ropeTo, 1.4); this.rope.material.opacity = Math.min(1, this.ropeT / 0.2) * 0.9; }
+    // Courants ascendants (loi d'archipel) : une colonne d'air porte jusqu'à l'île suivante.
+    for (const v of this.world.vents) {
+      v.cool -= dt; if (!playing || v.cool > 0 || !pl.grounded || Math.abs(pl.pos.y - v.pos.y) > 1.5 || Math.hypot(pl.pos.x - v.pos.x, pl.pos.z - v.pos.z) > 1.4) continue;
+      const d = Math.hypot(v.target.x - pl.pos.x, v.target.z - pl.pos.z), T = 1.6 + d / 40, vel = tmpA.copy(v.target).sub(pl.pos).multiplyScalar(1 / T); vel.y += 0.5 * PLAYER.G * pl.gravK * T; pl.launch(vel.clone()); v.cool = 2.5;
+      this.audio.whoosh({ dur: 1.1, f0: 200, f1: 3200, vol: 0.3 }); this.audio.thump(0.4, 70, 0.3); this.fovKick = 12; this.trauma = Math.min(1, this.trauma + 0.4); this.particles.emit(tmpB.copy(v.pos).setY(v.pos.y + 0.6), { n: 70, color: 0xf4f8ff, speed: 6, up: 9, life: 1, size: 0.24, gravity: 2 }); this.ui.toast('Courant vers ' + v.name, 'cyan', 'vent' + v.name);
+    }
+    // Touches des gadgets : affichées quand le gadget est acquis, grisées pendant la recharge.
+    const key = (this.canOnde ? (this.ondeCd > 0 ? 'c' : 'r') : '-') + (this.canGrap ? (this.grapCd > 0 ? 'c' : 'r') : '-'); if (key !== this.gadKey) { this.gadKey = key; this.ui.gadgets(key); }
   }
 
   updateTool(dt, input, playing) {
@@ -519,7 +738,7 @@ export class Game {
   // Étiquettes des étals, des rampes et du Phare : projetées depuis la scène.
   updateLabels(w, h) {
     const cam = this.camera, pp = this.player.pos; const place = (el, pos, y, maxD, show = true) => { const d = Math.hypot(pos.x - pp.x, pos.z - pp.z, pos.y - pp.y); tmpA.set(pos.x, pos.y + y, pos.z).project(cam); const vis = show && d < maxD && tmpA.z < 1 && Math.abs(tmpA.x) < 1.2 && Math.abs(tmpA.y) < 1.2; this.ui.placeLabel(el, (tmpA.x * 0.5 + 0.5) * w, (-tmpA.y * 0.5 + 0.5) * h, clamp(7 / d, 0.45, 1), vis, d < 6); };
-    const solo = !this.race(); for (const p of this.pedestals) place(p.label, p.pos, 3.25, 26, solo);
+    const solo = !this.race(); for (const p of this.pedestals) place(p.label, p.pos, p.lh, 26, solo && !p.hidden);
     for (const pad of this.pads) { const on = this.S.level >= pad.level; if (pad.shown !== on) { pad.shown = on; this.ui.setLabel(pad.label, on ? { name: 'Rampe', desc: 'Vers ' + pad.name, owned: true, plain: true } : { name: 'Rampe éteinte', desc: `Palier ${pad.level} de la Balise : ${fmt(BEACON[pad.level].need)} ${FLUX} vendus`, owned: true, plain: true }, 0); } place(pad.label, pad.pos, 2.4, 14, solo); }
     place(this.phare.label, this.phare.pos, 4.2, 30, !this.race()); place(this.gate.label, this.gate.pos, 4.6, 22, this.gate.g.visible);
   }

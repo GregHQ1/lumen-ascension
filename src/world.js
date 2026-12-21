@@ -1,7 +1,8 @@
 // Monde : ciel, mer de nuages, archipel procédural, plateformes, décor instancié, faune, lumière.
 import * as THREE from 'three';
 import { models, textures, spawn, spawnAnimated, instanced } from './assets.js';
-import { rng, clamp, lerp } from './data.js';
+import { rng, clamp, lerp, LAWS, LAW_ORDER, FOE_ORDER, DEFI_ORDER } from './data.js';
+import { lightColumn } from './fx.js';
 
 export const SUN_DIR = new THREE.Vector3(-0.58, 0.36, -0.73).normalize();
 
@@ -34,7 +35,8 @@ function angleNoise(seed) {
 const G_DARK = new THREE.Color(0x3aa884), G_LIGHT = new THREE.Color(0x74dcae), G_WARM = new THREE.Color(0xa9dc8c), C_PAVE = new THREE.Color(0xd9c9d2), C_METAL = new THREE.Color(0x7c88a6), C_PALE = new THREE.Color(0xf0e2cf);
 const C_GRASS = [new THREE.Color(0x4fc79a), new THREE.Color(0x66d6ab), new THREE.Color(0x3fb58c)];
 const C_ROCK = [new THREE.Color(0xf2b78f), new THREE.Color(0xd9997a), new THREE.Color(0x9a6a86), new THREE.Color(0x5b4a78)];
-const BIOME_TINT = { pre: 0xffffff, foret: 0xe8fff2, ruines: 0xf3e6ff, dominion: 0xdfe6f2, sommet: 0xfff6e0 };
+const BIOME_TINT = { pre: 0xffffff, foret: 0xe8fff2, ruines: 0xf3e6ff, dominion: 0xdfe6f2, sommet: 0xfff6e0, cristal: 0xe4ecff, verger: 0xf4ffe2 };
+const C_ICE = new THREE.Color(0xbcd4ff), C_BLOOM = new THREE.Color(0xf2c9d8);
 
 function prepIsland(isl) { if (isl.id === 'H') { isl.paint = HUB_PAINT; isl.flat = HUB_FLAT; } const n = angleNoise(isl.seed); isl.rad = a => isl.r * (1 + 0.13 * n(a)); isl.radAt = a => isl.rad(a) - 0.35; return isl; }
 function buildIslandGeometry(isl, segs = 56, cell = 1.25, hue = 0) {
@@ -56,7 +58,7 @@ function buildIslandGeometry(isl, segs = 56, cell = 1.25, hue = 0) {
   const paint = (p0, p1, p2) => {
     const cx = (p0.x + p1.x + p2.x) / 3, cz = (p0.z + p1.z + p2.z) / 3, n1 = vnoise(cx * 0.11 + 3, cz * 0.11 + 7), n2 = vnoise(cx * 0.31 + 11, cz * 0.31 + 5), v = n1 * 0.7 + n2 * 0.3;
     const c = tmpC.copy(G_DARK).lerp(G_LIGHT, clamp((v - 0.25) / 0.5, 0, 1)); if (n2 > 0.7 && n1 > 0.45) c.lerp(G_WARM, 0.5);
-    if (isl.biome === 'ruines' && n2 > 0.56) c.lerp(C_PAVE, 0.8); if (isl.biome === 'dominion' && n1 > 0.5) c.lerp(C_METAL, 0.85); if (isl.biome === 'sommet' && n2 > 0.28) c.lerp(C_PALE, 0.8);
+    if (isl.biome === 'ruines' && n2 > 0.56) c.lerp(C_PAVE, 0.8); if (isl.biome === 'dominion' && n1 > 0.5) c.lerp(C_METAL, 0.85); if (isl.biome === 'sommet' && n2 > 0.28) c.lerp(C_PALE, 0.8); if (isl.biome === 'cristal' && n2 > 0.46) c.lerp(C_ICE, 0.75); if (isl.biome === 'verger') { c.lerp(G_WARM, 0.45); if (n2 > 0.72) c.lerp(C_BLOOM, 0.6); }
     c.multiply(tint); if (hue) c.offsetHSL(hue, 0, 0); if (isl.paint) isl.paint(cx, cz, c); return c.offsetHSL(0, 0, (r2() - 0.5) * 0.05).clone();
   };
   const face = (a, b, c) => { if (a.inside || b.inside || c.inside) tri(a, b, c, paint(a, b, c)); };
@@ -117,29 +119,46 @@ const NOMS = {
   foret: ['Les Pins Hauts', 'Le Belvédère', 'Le Verger gris', 'La Futaie', 'Le Bois penché', 'Les Mousses', 'La Clairière haute', 'Les Aiguilles', 'La Pinède', 'Le Taillis'],
   ruines: ['Les Colonnades', 'L\u2019Obélisque', 'La Nef brisée', 'Le Cloître', 'Les Arches', 'Le Parvis ancien', 'La Salle des veilles', 'Le Portique', 'Les Dalles', 'La Crypte ouverte'],
   dominion: ['Poste d\u2019écoute 9', 'Le Dépôt', 'La Rampe', 'Relais 12', 'Le Quai', 'La Réserve', 'Poste d\u2019écoute 4', 'La Vigie', 'Station 7', 'Le Hangar bas'],
+  cristal: ['La Géode', 'Les Aiguilles claires', 'Le Miroir', 'La Veine', 'Les Prismes', 'Le Gisement', 'La Faille bleue', 'Le Reflet', 'La Druse', 'Les Facettes'],
+  verger: ['Le Verger haut', 'Les Pommiers', 'La Cueillette', 'Le Clos', 'Les Ruches', 'Le Pré fleuri', 'La Treille', 'Les Greffes', 'Le Fruitier', 'La Haie vive'],
 };
 const ARCHIPELS = ['du Cap', 'des Brumes', 'de l\u2019Aube lente', 'du Seuil', 'des Lanternes', 'du Silence', 'des Cendres claires', 'du Haut-Vent', 'des Échos', 'du Dernier Feu', 'des Marées hautes', 'du Guet'];
 const ROMAINS = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 export const roman = n => ROMAINS[n] || String(n);
 
-// Même plan que le premier archipel (mêmes îles, mêmes liens), positions tirées au sort : une spirale qui monte autour de l'îlot de départ.
-function genIslands(seed) {
-  const r = rng(seed), u = (a, b) => a + r() * (b - a), deg = Math.PI / 180, dir = r() < 0.5 ? 1 : -1; let a = r() * 6.283;
-  const b1 = ['foret', 'foret', 'ruines'][Math.floor(r() * 3)], b2 = ['ruines', 'ruines', 'foret', 'dominion'][Math.floor(r() * 4)], b3 = ['dominion', 'dominion', 'ruines'][Math.floor(r() * 3)];
+// Même plan que le premier archipel (mêmes îles, mêmes liens), positions tirées au sort autour de l'îlot de départ.
+// Trois silhouettes : « spirale » (large rampe qui monte), « tour » (îles serrées et empilées, forte montée, plus d'un tour complet),
+// « large » (îles lointaines, peu de dénivelé, Phare déporté). rad et turn : rayon et angle pour D, E, F, G, I, J.
+const SHAPES = {
+  spirale: { A: [42, 48], B: [62, 67], C: [44, 50], rad: [[68, 76], [64, 70], [64, 70], [75, 80], [73, 79], [69, 75]], turn: [[50, 58], [46, 52], [48, 54], [60, 68], [44, 52], [46, 54]], up: [7, 9], yD: [24, 28], top: [20, 24], S: [0, 12], X: [92, 97] },
+  tour: { A: [40, 44], B: [58, 62], C: [42, 46], rad: [[50, 56], [48, 54], [48, 54], [54, 60], [52, 58], [50, 56]], turn: [[64, 72], [62, 70], [62, 70], [70, 78], [60, 68], [60, 68]], up: [9.5, 11.5], yD: [26, 30], top: [22, 26], S: [0, 8], X: [86, 91] },
+  large: { A: [46, 52], B: [68, 74], C: [48, 54], rad: [[80, 88], [80, 88], [82, 90], [86, 94], [86, 94], [84, 92]], turn: [[38, 44], [34, 40], [34, 40], [40, 46], [34, 40], [34, 40]], up: [5, 6.5], yD: [20, 23], top: [16, 20], S: [20, 34], X: [98, 104] },
+};
+export const SHAPE_ORDER = ['tour', 'large', 'spirale'];
+function genIslands(seed, shape) {
+  const P = SHAPES[shape] || SHAPES.spirale, r = rng(seed), u = (a, b) => a + r() * (b - a), U = p => u(p[0], p[1]), deg = Math.PI / 180, dir = r() < 0.5 ? 1 : -1; let a = r() * 6.283;
+  const pick = l => l[Math.floor(r() * l.length)];
+  const b1 = pick(['foret', 'foret', 'ruines', 'verger', 'verger']), b2 = pick(['ruines', 'ruines', 'foret', 'dominion', 'cristal']), b3 = pick(['dominion', 'dominion', 'ruines', 'cristal']);
+  // Chaque île suit le biome de son anneau, sauf une sur quatre environ, qui en change : deux îles voisines ne se ressemblent pas toujours.
+  const var1 = b => r() < 0.28 ? pick(['foret', 'verger', 'ruines']) : b, var2 = b => r() < 0.28 ? pick(['ruines', 'cristal', 'foret', 'dominion']) : b, var3 = b => r() < 0.28 ? pick(['dominion', 'cristal', 'ruines']) : b;
   const pool = {}, nom = b => { const l = pool[b] || (pool[b] = NOMS[b].slice()); return l.splice(Math.floor(r() * l.length), 1)[0] || 'L\u2019Îlot'; };
   const out = [Object.assign({}, ISLANDS[0])], at = (id, ang, rad, y, R, ring, biome, extra) => { const o = Object.assign({ id, name: nom(biome), x: +(Math.cos(ang) * rad).toFixed(2), y: +y.toFixed(2), z: +(Math.sin(ang) * rad).toFixed(2), r: +R.toFixed(2), depth: +(R - 1 + r()).toFixed(2), ring, biome, seed: 1000 + Math.floor(r() * 90000) }, extra || {}); out.push(o); return o; };
-  const aA = a, A = at('A', aA, u(42, 48), u(5, 7), u(11, 13), 1, b1);
-  at('B', aA + dir * u(34, 40) * deg, u(62, 67), A.y + u(5, 7), u(9.5, 11), 1, b1);
-  at('C', aA + Math.PI + u(-25, 25) * deg, u(44, 50), u(7, 9), u(12, 14), 1, b1);
-  a -= dir * u(50, 58) * deg; const D = at('D', a, u(68, 76), u(24, 28), u(13, 15), 2, b2);
-  a -= dir * u(46, 52) * deg; const E = at('E', a, u(64, 70), D.y + u(7, 9), u(10.5, 12), 2, b2);
-  a -= dir * u(48, 54) * deg; const F = at('F', a, u(64, 70), E.y + u(7, 9), u(11.5, 13), 2, b2);
-  a -= dir * u(60, 68) * deg; const G = at('G', a, u(75, 80), F.y + 4, u(12.5, 14), 3, b3);
-  { const d = Math.hypot(G.x - F.x, G.z - F.z) - F.r - G.r + 1, n = Math.max(2, Math.round((d + 6.4) / 20.4)); G.y = +(F.y + Math.min(4, 1.25 * n)).toFixed(2); } // ruée : la montée par appui reste franchissable
-  a -= dir * u(44, 52) * deg; const I = at('I', a, u(73, 79), G.y + u(7, 9), u(10.5, 12), 3, b3);
-  a -= dir * u(46, 54) * deg; const J = at('J', a, u(69, 75), I.y + u(7, 9), u(12.5, 14), 3, b3);
-  { const sa = r() * 6.283, sd = u(0, 12); out.push({ id: 'S', name: 'Le Phare', x: +(Math.cos(sa) * sd).toFixed(2), y: +(J.y + u(20, 24)).toFixed(2), z: +(Math.sin(sa) * sd).toFixed(2), r: 15, depth: 16, ring: 4, biome: 'sommet', seed: 1000 + Math.floor(r() * 90000) }); }
-  { const B = out.find(o => o.id === 'B'), ab = Math.atan2(B.z, B.x) + dir * u(6, 10) * deg, rad = u(92, 97); out.push({ id: 'X', name: 'Le Recoin', x: +(Math.cos(ab) * rad).toFixed(2), y: +u(2, 4).toFixed(2), z: +(Math.sin(ab) * rad).toFixed(2), r: 5.5, depth: 6, ring: 1, biome: b1, seed: 1000 + Math.floor(r() * 90000), secret: true }); }
+  const aA = a, A = at('A', aA, U(P.A), u(5, 7), u(11, 13), 1, var1(b1));
+  at('B', aA + dir * u(34, 40) * deg, U(P.B), A.y + u(5, 7), u(9.5, 11), 1, var1(b1));
+  at('C', aA + Math.PI + u(-25, 25) * deg, U(P.C), u(7, 9), u(12, 14), 1, b1);
+  a -= dir * U(P.turn[0]) * deg; const D = at('D', a, U(P.rad[0]), U(P.yD), u(13, 15), 2, var2(b2));
+  a -= dir * U(P.turn[1]) * deg; const E = at('E', a, U(P.rad[1]), D.y + U(P.up), u(10.5, 12), 2, var2(b2));
+  a -= dir * U(P.turn[2]) * deg; const F = at('F', a, U(P.rad[2]), E.y + U(P.up), u(11.5, 13), 2, b2);
+  a -= dir * U(P.turn[3]) * deg; const G = at('G', a, U(P.rad[3]), F.y + 4, u(12.5, 14), 3, var3(b3));
+  { // Ruée F > G : l'île G est avancée ou reculée sur la ligne F-G pour que chaque vide fasse 14 m, quelle que soit la silhouette.
+    const f = prepIsland(Object.assign({}, F)), g = prepIsland(Object.assign({}, G)), ang = Math.atan2(G.z - F.z, G.x - F.x);
+    const d = Math.hypot(G.x - F.x, G.z - F.z) - (f.radAt(ang) - 0.4) - (g.radAt(ang + Math.PI) - 0.4), n = Math.max(2, Math.round((d + 6.4) / 20.4)), k = 20.4 * n - 6.4 - d;
+    G.x = +(G.x + Math.cos(ang) * k).toFixed(2); G.z = +(G.z + Math.sin(ang) * k).toFixed(2); G.y = +(F.y + Math.min(4, 1.25 * n)).toFixed(2); // la montée par appui reste franchissable
+  }
+  a -= dir * U(P.turn[4]) * deg; const I = at('I', a, U(P.rad[4]), G.y + U(P.up), u(10.5, 12), 3, b3);
+  a -= dir * U(P.turn[5]) * deg; const J = at('J', a, U(P.rad[5]), I.y + U(P.up), u(12.5, 14), 3, var3(b3));
+  { const sa = P.S[0] > 0 ? Math.atan2(J.z, J.x) + dir * u(-25, 25) * deg : r() * 6.283, sd = U(P.S); out.push({ id: 'S', name: 'Le Phare', x: +(Math.cos(sa) * sd).toFixed(2), y: +(J.y + U(P.top)).toFixed(2), z: +(Math.sin(sa) * sd).toFixed(2), r: 15, depth: 16, ring: 4, biome: 'sommet', seed: 1000 + Math.floor(r() * 90000) }); }
+  { const B = out.find(o => o.id === 'B'), ab = Math.atan2(B.z, B.x) + dir * u(6, 10) * deg, rad = U(P.X); out.push({ id: 'X', name: 'Le Recoin', x: +(Math.cos(ab) * rad).toFixed(2), y: +u(2, 4).toFixed(2), z: +(Math.sin(ab) * rad).toFixed(2), r: 5.5, depth: 6, ring: 1, biome: b1, seed: 1000 + Math.floor(r() * 90000), secret: true }); }
   const mv = (lo, hi) => { const n = 1 + Math.floor(r() * 2), l = []; for (let i = 0; i < n; i++) { const k = lo + Math.floor(r() * (hi - lo + 1)); if (!l.includes(k)) l.push(k); } return { movers: l }; };
   const paths = [['H', 'A', 'base', r() < 0.5 ? mv(2, 4) : null], ['A', 'B', 'base', mv(2, 3)], ['H', 'C', 'base', mv(2, 4)], ['B', 'X', 'base'], ['A', 'D', 'double', r() < 0.4 ? mv(3, 6) : null], ['D', 'E', 'base', mv(2, 6)], ['E', 'F', 'base', mv(2, 6)], ['F', 'G', 'dash'], ['G', 'I', 'double', mv(2, 4)], ['I', 'J', 'double', mv(2, 4)], ['J', 'S', 'double', mv(3, 6)]];
   return { islands: out, paths };
@@ -160,17 +179,22 @@ function checkLayout(islands, paths) {
   return null;
 }
 // Décrit un monde. n = 1 : l'archipel d'origine. n > 1 ou course : plan tiré de la graine (la première graine valable à partir de celle donnée).
+// D'un archipel au suivant changent : la silhouette (SHAPE_ORDER), la loi (LAW_ORDER), l'espèce des adversaires (FOE_ORDER), le défi
+// (DEFI_ORDER), la palette et les biomes. Les cycles ont des longueurs différentes (3, 7, 5, 3, 5) : la même combinaison ne revient pas avant longtemps.
+const NIGHT = { nom: 'nuit', hor: [0.22, 0.24, 0.46], mid: [0.07, 0.09, 0.27], top: [0.02, 0.03, 0.12], low: [0.17, 0.19, 0.38], fog: 0x222a52, sun: 0xa9c4ff, hemiS: 0x6a80d8, hemiG: 0x2c3260, amb: 0x44549a, cloud: 0x2c3c7c, floor: 0x1d2448, hue: 0.03, sunI: 1.5, hemiI: 0.75, ambI: 0.6 };
 export function worldSpec(n, seed, race) {
-  if (n <= 1 && !race) return { n: 1, seed: 20261219, key: '1', islands: ISLANDS, paths: PATHS_1, palette: PALETTES[0], name: 'Archipel des Veilleurs', mult: 1 };
+  if (n <= 1 && !race) return { n: 1, seed: 20261219, key: '1', islands: ISLANDS, paths: PATHS_1, palette: PALETTES[0], name: 'Archipel des Veilleurs', mult: 1, law: null, foe: FOE_ORDER[0], shape: 'origine', defi: DEFI_ORDER[0] };
+  const shape = race ? 'spirale' : SHAPE_ORDER[(n - 2) % SHAPE_ORDER.length], law = race ? null : LAW_ORDER[(n - 2) % LAW_ORDER.length];
   let s = (seed >>> 0) || 1, g = null;
-  for (let i = 0; i < 60; i++) { g = genIslands(s); if (!checkLayout(g.islands, g.paths)) break; s = (s + 7919) >>> 0; }
-  const r = rng(s ^ 0x2f6b1), pal = race ? PALETTES[Math.floor(r() * PALETTES.length)] : PALETTES[(n - 1) % PALETTES.length];
-  return { n, seed: s, key: (race ? 'c' : n) + ':' + (seed >>> 0), race: !!race, islands: g.islands, paths: g.paths, palette: pal, name: 'Archipel ' + ARCHIPELS[Math.floor(r() * ARCHIPELS.length)], mult: race ? 1 : Math.pow(3, n - 1) };
+  for (let i = 0; i < 80; i++) { g = genIslands(s, shape); if (!checkLayout(g.islands, g.paths)) break; s = (s + 7919) >>> 0; }
+  const r = rng(s ^ 0x2f6b1), pal = law && LAWS[law].night ? NIGHT : race ? PALETTES[Math.floor(r() * PALETTES.length)] : PALETTES[(n - 1) % PALETTES.length];
+  return { n, seed: s, key: (race ? 'c' : n) + ':' + (seed >>> 0), race: !!race, islands: g.islands, paths: g.paths, palette: pal, name: 'Archipel ' + ARCHIPELS[Math.floor(r() * ARCHIPELS.length)], mult: race ? 1 : Math.pow(3, n - 1),
+    law, foe: FOE_ORDER[(n - 1) % FOE_ORDER.length], shape, defi: race ? null : DEFI_ORDER[(n - 1) % DEFI_ORDER.length] };
 }
 export const _check = checkLayout;
 
 export function buildWorld(scene, quality) {
-  const W = { islands: [], boxes: [], cyls: [], tops: [], pads: [], crystalSpots: [], terminals: [], mixers: [], staticMixers: [], movers: [], flyers: [], paths: [], arenas: {}, anchors: {}, spec: null };
+  const W = { islands: [], boxes: [], cyls: [], tops: [], pads: [], crystalSpots: [], terminals: [], mixers: [], staticMixers: [], movers: [], flyers: [], paths: [], posts: [], grabs: [], vents: [], arenas: {}, anchors: {}, spec: null, law: {} };
   const R = rng(20261219);
 
   // ---------- Ciel ----------
@@ -258,11 +282,15 @@ export function buildWorld(scene, quality) {
   const applyPalette = pal => {
     const u = skyMat.uniforms; u.uHor.value.fromArray(pal.hor); u.uMid.value.fromArray(pal.mid); u.uTop.value.fromArray(pal.top); u.uLow.value.fromArray(pal.low);
     scene.fog.color.set(pal.fog); sun.color.set(pal.sun); hemi.color.set(pal.hemiS); hemi.groundColor.set(pal.hemiG); ambient.color.set(pal.amb); cloudMat.emissive.set(pal.cloud); floor.material.color.set(pal.floor);
+    sun.intensity = pal.sunI || 3.7; hemi.intensity = pal.hemiI || 0.95; ambient.intensity = pal.ambI || 0.4; cloudMat.emissiveIntensity = pal.sunI ? 0.16 : 0.3;
   };
+  // Ancres du grappin : anneaux dorés au-dessus de l'arrivée de chaque chemin. Un seul maillage instancié, montré quand le grappin est acquis.
+  const grabGeo = new THREE.TorusGeometry(0.85, 0.09, 6, 22), grabMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.6, 0.6), fog: false });
   W.load = spec => {
     if (root) { scene.remove(root); root.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.isSkinnedMesh) o.skeleton.dispose(); else if (o.isMesh && o.userData.own) o.geometry.dispose(); }); }
     root = new THREE.Group(); scene.add(root); W.root = root; W.spec = spec;
-    for (const k of ['boxes', 'cyls', 'tops', 'pads', 'crystalSpots', 'terminals', 'mixers', 'movers', 'flyers', 'paths']) W[k].length = 0; W.arenas = {};
+    for (const k of ['boxes', 'cyls', 'tops', 'pads', 'crystalSpots', 'terminals', 'mixers', 'movers', 'flyers', 'paths', 'posts', 'grabs', 'vents']) W[k].length = 0; W.arenas = {};
+    const law = spec.law ? LAWS[spec.law] : {}; W.law = law; scene.fog.density = 0.0048 * (law.fog || 1);
     const isls = spec.islands.map(o => prepIsland(Object.assign({}, o))); W.islands = isls; W.top = Math.max(...isls.map(i => i.y)) + 11;
     const pal = spec.palette, R = rng((spec.seed ^ 0x51ed270b) >>> 0); applyPalette(pal);
     // ---------- Îles ----------
@@ -295,6 +323,15 @@ export function buildWorld(scene, quality) {
       if (pl.up) rec.plats.reverse();
     };
     for (const [a, b, kind, o] of spec.paths) path(a, b, kind, o || {});
+    // Ancres du grappin et, sous la loi des courants, colonnes d'air au départ des chemins à double saut.
+    { const up = new THREE.Vector3(0, 1, 0), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+      for (const pa of W.paths) { const A = byId(pa.a), B = byId(pa.b), ang = Math.atan2(B.z - A.z, B.x - A.x), cx = Math.cos(ang), cz = Math.sin(ang);
+        // Pose : depuis le bout du chemin vers le cœur de l'île d'arrivée (le chemin n'arrive pas toujours dans l'axe des deux îles).
+        const ex = B.x - pa.end.x, ez = B.z - pa.end.z, el = Math.hypot(ex, ez) || 1, ux = ex / el, uz = ez / el, kin = Math.min(2.2, el * 0.8), land = new THREE.Vector3(pa.end.x + ux * kin, B.y + 0.5, pa.end.z + uz * kin);
+        W.grabs.push({ pos: new THREE.Vector3(pa.end.x - ux * 1.2, B.y + 5.2, pa.end.z - uz * 1.2), land, a: pa.a, b: pa.b, name: B.name });
+        if (law.vents && pa.kind === 'double' && !spec.race) { const r0 = A.radAt(ang) - 4.2, pos = new THREE.Vector3(A.x + cx * r0, A.y, A.z + cz * r0), col = lightColumn(1.3, 20, 0xf4f8ff, 0.8); col.position.set(pos.x, pos.y + 0.1, pos.z); root.add(col); W.vents.push({ pos, target: land, col, cool: 0, name: B.name }); }
+      }
+      const gm = new THREE.InstancedMesh(grabGeo, grabMat, W.grabs.length); W.grabs.forEach((g, i) => { q.setFromAxisAngle(up, Math.atan2(byId(g.b).x - byId(g.a).x, byId(g.b).z - byId(g.a).z)); m4.compose(g.pos, q, one); gm.setMatrixAt(i, m4); }); gm.frustumCulled = false; gm.visible = false; root.add(gm); W.grabMesh = gm; }
     for (const k of Object.keys(platM)) if (platM[k].length) { const m = models[PMODEL[k]]; const grp = new THREE.Group(); m.scene.updateMatrixWorld(true); m.scene.traverse(o => { if (!o.isMesh) return; const im = new THREE.InstancedMesh(o.geometry, o.material, platM[k].length); const t = new THREE.Matrix4(); platM[k].forEach((mat, i) => { t.multiplyMatrices(mat, o.matrixWorld); im.setMatrixAt(i, t); }); im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); grp.add(im); }); root.add(grp); }
 
     // ---------- Décor instancié ----------
@@ -308,6 +345,7 @@ export function buildWorld(scene, quality) {
     reserve(0, -3, 14.5); reserve(0, 14, 5); reserve(-9, 13, 5); reserve(11, 9, 6.5); reserve(5.5, 11, 2);
     W.anchors = { beacon: new THREE.Vector3(0, 0, -3), spawn: new THREE.Vector3(0, 0, 15), camp: new THREE.Vector3(-9, 0, 13.5), terminal0: new THREE.Vector3(5.5, 0, 11.5), pads: [new THREE.Vector3(9.5, 0, 10.5), new THREE.Vector3(12.5, 0, 7.5), new THREE.Vector3(14.5, 0, 3.5)] };
     for (const [a, b] of spec.paths) { const A = byId(a), B = byId(b), ang = Math.atan2(B.z - A.z, B.x - A.x); reserve(A.x + Math.cos(ang) * (A.r - 2.5), A.z + Math.sin(ang) * (A.r - 2.5), 3.2); reserve(B.x - Math.cos(ang) * (B.r - 2.5), B.z - Math.sin(ang) * (B.r - 2.5), 3.2); }
+    for (const g of W.grabs) reserve(g.land.x, g.land.z, 1.6); for (const v of W.vents) reserve(v.pos.x, v.pos.z, 2.2);
     const scatter = (isl, name, n, h, { rmin = 0.1, rmax = 0.9, clear = 0.8, col = 0, hj = 0.25, tilt = 0 } = {}) => {
       for (let i = 0, tries = 0; i < n && tries < n * 12; tries++) {
         const a = R() * 6.283, d = isl.rad(a) * (rmin + R() * (rmax - rmin)), x = isl.x + Math.cos(a) * d, z = isl.z + Math.sin(a) * d;
@@ -316,7 +354,11 @@ export function buildWorld(scene, quality) {
     };
     // Emplacements de cristaux : réservés avant le décor pour rester dégagés.
     const RC = rng(4177); // tirage propre aux cristaux : leurs positions ne dépendent pas du niveau de qualité
-    const spots = (isl, type, n, rmin = 0.35, rmax = 0.86) => { for (let i = 0, tries = 0; i < n && tries < 200; tries++) { const a = RC() * 6.283, d = isl.rad(a) * (rmin + RC() * (rmax - rmin)), x = isl.x + Math.cos(a) * d, z = isl.z + Math.sin(a) * d; if (!free(x, z, 2.4)) continue; reserve(x, z, 2.2); W.crystalSpots.push({ type, x, y: isl.y, z, s: 0.85 + RC() * 0.4, rot: RC() * 6.28, island: isl.id }); i++; } };
+    const cN = law.count || 1, cS = law.scale || 1, cGap = Math.max(0.8, cS);
+    const spots = (isl, type, n0, rmin = 0.35, rmax = 0.86) => { const n = type === 'coeur' ? n0 : Math.max(1, Math.round(n0 * cN)); for (let i = 0, tries = 0; i < n && tries < 200; tries++) { const a = RC() * 6.283, d = isl.rad(a) * (rmin + RC() * (rmax - rmin)), x = isl.x + Math.cos(a) * d, z = isl.z + Math.sin(a) * d; if (!free(x, z, 2.4 * cGap)) continue; reserve(x, z, 2.2 * cGap); W.crystalSpots.push({ type, x, y: isl.y, z, s: (0.85 + RC() * 0.4) * (type === 'coeur' ? 1 : cS), rot: RC() * 6.28, island: isl.id }); i++; } };
+    // Postes de garde des sentinelles : tirés à part, réservés après les cristaux et avant le décor.
+    const RP = rng((spec.seed ^ 0x7a3f19) >>> 0), POSTS = spec.race ? {} : spec.n === 1 ? { B: 1, D: 1, E: 1, G: 1, J: 2 } : { A: 1, B: 1, D: 1, E: 1, G: 1, J: 2 };
+    const posts = isl => { const n = (POSTS[isl.id] || 0) * (law.posts || 1); for (let i = 0, tries = 0; i < n && tries < 420; tries++) { const need = tries < 140 ? 1.8 : tries < 280 ? 0.9 : 0.2, a = RP() * 6.283, d = isl.rad(a) * (0.15 + RP() * 0.6), x = isl.x + Math.cos(a) * d, z = isl.z + Math.sin(a) * d; if (!free(x, z, need)) continue; reserve(x, z, 1.8); W.posts.push({ x, y: isl.y, z, ring: isl.ring, isl }); i++; } };
     const CR = { H: [['pale', 10], ['vif', 2]], A: [['vif', 6], ['pale', 2]], B: [['vif', 5], ['dense', 2]], C: [['vif', 7], ['dense', 1]], X: [['coeur', 1]], D: [['dense', 8]], E: [['dense', 5], ['solaire', 1]], F: [['dense', 6], ['solaire', 1]], G: [['solaire', 7]], I: [['solaire', 5]], J: [['solaire', 6], ['coeur', 1]], S: [['coeur', 2], ['solaire', 3]] };
     // Places tenues libres : arènes des Gardiens, terminaux, hangar.
     for (const id of ['C', 'F', 'I']) { const a = byId(id); W.arenas[id] = new THREE.Vector3(a.x, a.y, a.z); reserve(a.x, a.z, 5.2); }
@@ -327,11 +369,14 @@ export function buildWorld(scene, quality) {
     for (const isl of isls) {
       if (isl.id === 'S') reserve(isl.x, isl.z, 6.5);
       for (const [type, n] of CR[isl.id] || []) spots(isl, type, n, isl.id === 'H' ? 0.55 : 0.25, isl.id === 'X' ? 0.4 : 0.86);
+      posts(isl);
       const d = quality.decor, area = isl.r * isl.r / 100;
       if (isl.biome === 'pre') { scatter(isl, 'tree_oak', 9 * d, 5.2, { rmin: 0.55, col: 0.4, clear: 2.2 }); scatter(isl, 'tree_fat', 6 * d, 5.6, { rmin: 0.55, col: 0.5, clear: 2.4 }); scatter(isl, 'rock_large', 5, 1.5, { rmin: 0.5, col: 1.0, clear: 2 }); scatter(isl, 'rock_small', 8 * d, 0.6, { rmin: 0.4 }); scatter(isl, 'bush', 16 * d, 0.9, { rmin: 0.4 }); scatter(isl, 'bush_large', 8 * d, 1.3, { rmin: 0.5 }); scatter(isl, 'flower_red', 40 * d, 0.55, { rmin: 0.3, clear: 0.4 }); scatter(isl, 'mushroom_red', 12 * d, 0.5, { rmin: 0.5, clear: 0.4 }); scatter(isl, 'stump', 3, 0.6, { rmin: 0.5 }); }
       if (isl.biome === 'foret') { scatter(isl, 'tree_pine', 9 * area * d, 6.5, { col: 0.35, clear: 1.8 }); scatter(isl, 'tree_pine_tall', 6 * area * d, 9, { col: 0.35, clear: 1.8 }); scatter(isl, 'tree_autumn', 4 * area * d, 5, { col: 0.35, clear: 1.8 }); scatter(isl, 'tree_dark', 4 * area * d, 5.5, { col: 0.35, clear: 1.8 }); scatter(isl, 'rock_large', 2 * area, 1.4, { col: 0.9, clear: 1.8 }); scatter(isl, 'log', 2 * area, 0.6); scatter(isl, 'stump', 3 * area, 0.6); scatter(isl, 'bush', 9 * area * d, 0.9); scatter(isl, 'mushroom_red', 12 * area * d, 0.5, { clear: 0.4 }); scatter(isl, 'flower_red', 10 * area * d, 0.5, { clear: 0.4 }); }
       if (isl.biome === 'ruines') { scatter(isl, 'column', 5 * area, 4.6, { col: 0.55, clear: 2 }); scatter(isl, 'column_broken', 5 * area, 2.6, { col: 0.6, clear: 2 }); scatter(isl, 'obelisk', 2 * area, 5.5, { col: 0.7, clear: 2.2 }); scatter(isl, 'rock_tall', 2 * area, 4, { col: 0.9, clear: 2.2 }); scatter(isl, 'tree_autumn', 5 * area * d, 5.2, { col: 0.35, clear: 1.8 }); scatter(isl, 'bush_large', 7 * area * d, 1.3); scatter(isl, 'rock_small', 8 * area * d, 0.6); scatter(isl, 'flower_red', 10 * area * d, 0.5, { clear: 0.4 }); }
       if (isl.biome === 'dominion') { scatter(isl, 'generator_large', 2 * area, 2.4, { col: 1.3, clear: 2.6 }); scatter(isl, 'generator', 2 * area, 1.5, { col: 0.9, clear: 2 }); scatter(isl, 'satellite_dish', 2 * area, 3.8, { col: 0.9, clear: 2.4 }); scatter(isl, 'turret', 1.5 * area, 2.2, { col: 0.7, clear: 2 }); scatter(isl, 'barrel', 6 * area, 1.1, { col: 0.4, clear: 0.9 }); scatter(isl, 'crate', 5 * area, 0.8, { clear: 1.1 }); scatter(isl, 'rock_large', 3 * area, 1.5, { col: 0.9, clear: 1.8 }); scatter(isl, 'tree_dark', 3 * area * d, 5.5, { col: 0.35, clear: 1.8 }); scatter(isl, 'rock_small', 8 * area * d, 0.6); }
+      if (isl.biome === 'cristal') { scatter(isl, 'crystal_rock', 4 * area, 3.0, { col: 0.8, clear: 2.4, hj: 0.35 }); scatter(isl, 'rock_tall', 3 * area, 4.2, { col: 0.9, clear: 2.2 }); scatter(isl, 'rock_large', 4 * area, 1.5, { col: 0.9, clear: 1.8 }); scatter(isl, 'obelisk', 1 * area, 4.6, { col: 0.7, clear: 2.2 }); scatter(isl, 'tree_dark', 3 * area * d, 5.2, { col: 0.35, clear: 1.8 }); scatter(isl, 'rock_small', 12 * area * d, 0.6); scatter(isl, 'mushroom_red', 8 * area * d, 0.5, { clear: 0.4 }); }
+      if (isl.biome === 'verger') { scatter(isl, 'tree_fat', 7 * area * d, 5.2, { col: 0.5, clear: 2.4 }); scatter(isl, 'tree_oak', 6 * area * d, 5.0, { col: 0.4, clear: 2.2 }); scatter(isl, 'tree_autumn', 3 * area * d, 4.6, { col: 0.35, clear: 1.8 }); scatter(isl, 'bush_large', 8 * area * d, 1.3); scatter(isl, 'bush', 8 * area * d, 0.9); scatter(isl, 'stump', 2 * area, 0.6); scatter(isl, 'crate', 2 * area, 0.8, { clear: 1.1 }); scatter(isl, 'flower_red', 34 * area * d, 0.55, { clear: 0.4 }); scatter(isl, 'mushroom_red', 6 * area * d, 0.5, { clear: 0.4 }); }
       if (isl.biome === 'sommet') { for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283 + 0.3, x = isl.x + Math.cos(a) * 9.5, z = isl.z + Math.sin(a) * 9.5; put(i % 3 === 2 ? 'column_broken' : 'column', x, isl.y, z, i % 3 === 2 ? 3 : 5.4, a); reserve(x, z, 1.2); W.cyls.push({ x, z, r: 0.65, y0: isl.y, y1: isl.y + 5 }); } scatter(isl, 'rock_small', 10, 0.6); scatter(isl, 'bush_large', 6, 1.3); }
       scatter(isl, 'k_grass', Math.round(34 * area * quality.grass), 0.5, { rmin: 0.05, rmax: 0.96, clear: 0.3, hj: 0.4 });
       scatter(isl, 'k_grass-small', Math.round(26 * area * quality.grass), 0.42, { rmin: 0.05, rmax: 0.96, clear: 0.25, hj: 0.4 });
@@ -376,6 +421,7 @@ export function buildWorld(scene, quality) {
     for (const m of W.mixers) m.update(dt); for (const m of W.staticMixers) m.update(dt);
     for (const f of W.flyers) { const a = f.ph + t * f.speed; f.g.position.set(f.cx + Math.cos(a) * f.rad, f.cy + Math.sin(t * 0.7 + f.ph) * 1.2, f.cz + Math.sin(a) * f.rad); f.g.rotation.y = -a + (f.speed > 0 ? 0 : Math.PI); }
     for (const s of W.ships) { const a = s.ph + t * s.speed; s.g.position.set(Math.cos(a) * s.rad, s.y, Math.sin(a) * s.rad); s.g.rotation.y = -a + (s.speed > 0 ? 0 : Math.PI); }
+    for (const v of W.vents) v.col.material.uniforms.uTime.value = t;
     W.cloudSea.rotation.y = t * 0.0035; if (W.veils) W.veils.rotation.y = -t * 0.002;
     sky.position.copy(playerPos); skyMat.uniforms.uTime.value = t;
     skyMat.uniforms.uAlt.value = clamp(playerPos.y / (W.top || 95), 0, 1);

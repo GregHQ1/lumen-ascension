@@ -10,11 +10,13 @@ export const DEFAULT_OPTS = { music: 0.6, sfx: 0.8, voice: 0.9, res: 1, quality:
 export class Save {
   // Premier lancement sur un appareil tactile : qualité moyenne, ou basse d'emblée s'il a 2 Go de mémoire ou moins ; le jeu ajuste ensuite seul (auto).
   constructor() { this.mem = {}; this.data = this.fresh(); this.opts = { ...DEFAULT_OPTS }; try { const o = this.get(OKEY); if (o) Object.assign(this.opts, JSON.parse(o)); else if (typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches) { this.opts.quality = navigator.deviceMemory && navigator.deviceMemory <= 2 ? 'low' : 'medium'; this.opts.auto = true; } } catch (e) { } }
-  fresh() { return { v: 1, flux: 0, sold: 0, bag: [0, 0, 0, 0, 0], tool: 1, up: { sac: 0, aimant: 0, bottes: 0, dash: 0, forge: 0 }, level: 0, phare: false, world: 1, seed: 0, boss: {}, perk: {}, best: 0, seen: {}, pos: null, yaw: 0, play: 0, stats: { crystals: 0, falls: 0 }, date: null }; }
+  fresh() { return { v: 1, flux: 0, sold: 0, bag: [0, 0, 0, 0, 0], tool: 1, up: { sac: 0, aimant: 0, bottes: 0, dash: 0, forge: 0 }, gad: { drone: 0, onde: 0, grappin: 0, relais: 0 }, boost: { afflux: 0, ardeur: 0 }, bonus: 0, shield: null, defi: null, gen: 2, level: 0, phare: false, world: 1, seed: 0, boss: {}, perk: {}, best: 0, seen: {}, pos: null, yaw: 0, play: 0, stats: { crystals: 0, falls: 0, foes: 0 }, date: null }; }
   get(k) { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch (e) { } return this.mem[k] || null; }
   set(k, v) { this.mem[k] = v; try { localStorage.setItem(k, v); } catch (e) { } }
   has() { return !!this.get(KEY); }
-  merge(d) { const f = this.fresh(); Object.assign(f, d); f.up = Object.assign(this.fresh().up, d.up || {}); f.stats = Object.assign(this.fresh().stats, d.stats || {}); f.seen = d.seen || {}; f.boss = Object.assign({}, d.boss); f.perk = Object.assign({}, d.perk); if (!(f.world >= 1)) f.world = 1; if (!Array.isArray(f.bag) || f.bag.length !== 5) f.bag = [0, 0, 0, 0, 0]; return f; }
+  // gen : génération des archipels tirés au sort. Une partie d'avant la génération 2 garde tout, sauf sa position sur un archipel
+  // tiré au sort, dont les îles ont changé de place.
+  merge(d) { const f = this.fresh(); Object.assign(f, d); f.up = Object.assign(this.fresh().up, d.up || {}); f.gad = Object.assign(this.fresh().gad, d.gad || {}); f.boost = Object.assign(this.fresh().boost, d.boost || {}); f.bonus = +d.bonus || 0; if (!(d.gen >= 2)) { f.gen = 2; if (d.world > 1) f.pos = null; } f.stats = Object.assign(this.fresh().stats, d.stats || {}); f.seen = d.seen || {}; f.boss = Object.assign({}, d.boss); f.perk = Object.assign({}, d.perk); if (!(f.world >= 1)) f.world = 1; if (!Array.isArray(f.bag) || f.bag.length !== 5) f.bag = [0, 0, 0, 0, 0]; return f; }
   load() { try { const raw = this.get(KEY); if (!raw) return false; this.data = this.merge(JSON.parse(raw)); return true; } catch (e) { return false; } }
   peek() { try { return JSON.parse(this.get(KEY)); } catch (e) { return null; } }
   // locked : pendant une course en ligne, la partie en cours est mise de côté et rien ne s'écrit.
@@ -28,11 +30,14 @@ export class Save {
 export class UI {
   constructor(save, audio) {
     this.save = save; this.audio = audio; this.modal = null; this.toastKeys = {}; this.cb = {};
-    this.el = { hud: $('hud'), flux: $('fluxn'), fluxBox: $('flux'), bagn: $('bagn'), bagbar: $('bagbar').firstElementChild, tl: $('tl'), alt: $('alt'), best: $('best'), obj: $('objective'), cross: $('cross'), fg: document.querySelector('#cross .fg'), mark: document.querySelector('#cross .mark'), tname: $('tname'), prompt: $('prompt'), sub: $('sub'), toasts: $('toasts'), chapter: $('chapter'), hint: $('hint'), savemark: $('savemark'), labels: $('labels'), flash: $('flash'), fade: $('fade'), lvlname: $('lvlname'), lvlbar: $('lvlbar').firstElementChild, lvltxt: $('lvltxt'), boss: $('boss'), bossn: $('bossn'), bossbar: $('bossbar').firstElementChild, bosst: $('bosst'), wtag: $('wtag') };
+    this.el = { hud: $('hud'), flux: $('fluxn'), fluxBox: $('flux'), bagn: $('bagn'), bagbar: $('bagbar').firstElementChild, tl: $('tl'), alt: $('alt'), best: $('best'), obj: $('objective'), cross: $('cross'), fg: document.querySelector('#cross .fg'), mark: document.querySelector('#cross .mark'), tname: $('tname'), prompt: $('prompt'), sub: $('sub'), toasts: $('toasts'), chapter: $('chapter'), hint: $('hint'), savemark: $('savemark'), labels: $('labels'), flash: $('flash'), fade: $('fade'), lvlname: $('lvlname'), lvlbar: $('lvlbar').firstElementChild, lvltxt: $('lvltxt'), boss: $('boss'), bossn: $('bossn'), bossbar: $('bossbar').firstElementChild, bosst: $('bosst'), wtag: $('wtag'), wlaw: $('wlaw'), shrow: $('shrow'), sh: $('shield'), fx: $('fx') };
     this.fluxShown = 0; this.fluxTarget = 0; this.promptHtml = null;
     document.querySelectorAll('.btn,.tog').forEach(b => { b.addEventListener('mouseenter', () => audio.play('ui', { vol: 0.25, rate: 1.4, jitter: 0.02 })); b.addEventListener('click', () => audio.play('confirm', { vol: 0.4, rate: 1.1 })); });
     this.bindOptions(); this.bindSave();
     $('b-tclose').addEventListener('click', () => this.closeModal());
+    // Stèle : quatre réponses, au clic, au doigt ou aux touches 1 à 4.
+    this.stBtns = Array.from(document.querySelectorAll('#st-choices .btn')); this.stBtns.forEach((b, i) => b.addEventListener('click', () => this.cb.answer && this.cb.answer(i)));
+    $('st-next').addEventListener('click', () => this.cb.steleNext && this.cb.steleNext()); $('st-close').addEventListener('click', () => this.closeModal());
   }
   on(name, fn) { this.cb[name] = fn; }
   bootProgress(p) { $('bootbar').firstElementChild.style.width = Math.round(p * 100) + '%'; }
@@ -41,10 +46,14 @@ export class UI {
 
   screen(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); this.current = id; }
   showHud(on) { this.el.hud.classList.toggle('hidden', !on); this.el.labels.classList.toggle('hidden', !on); }
-  setHint(keys) { this.el.hint.innerHTML = `<kbd>${keys}</kbd> se déplacer &nbsp; <kbd>Espace</kbd> sauter &nbsp; <kbd>Maj</kbd> courir<br><kbd>Clic</kbd> récolter (maintenir) &nbsp; <kbd>E</kbd> interagir &nbsp; <kbd>Échap</kbd> pause`; this.el.hint.style.opacity = 1; clearTimeout(this.hintT); this.hintT = setTimeout(() => { this.el.hint.style.opacity = 0.0; }, 26000); }
+  setHint(keys) { this.el.hint.innerHTML = `<kbd>${keys}</kbd> se déplacer &nbsp; <kbd>Espace</kbd> sauter &nbsp; <kbd>Maj</kbd> courir<br><kbd>Clic</kbd> récolter et frapper (maintenir) &nbsp; <kbd>E</kbd> interagir &nbsp; <kbd>Échap</kbd> pause`; this.el.hint.style.opacity = 1; clearTimeout(this.hintT); this.hintT = setTimeout(() => { this.el.hint.style.opacity = 0.0; }, 26000); }
 
   hud(h) {
-    const tag = h.race ? 'Course' : h.world > 1 ? 'Archipel ' + roman(h.world) : ''; if (tag !== this.tagShown) { this.tagShown = tag; this.el.wtag.textContent = tag; }
+    const tag = h.race ? 'Course' : h.coop ? 'Histoire à ' + h.coop : h.world > 1 ? 'Archipel ' + roman(h.world) : ''; if (tag !== this.tagShown) { this.tagShown = tag; this.el.wtag.textContent = tag; }
+    const law = h.race ? '' : h.law || ''; if (law !== this.lawShown) { this.lawShown = law; this.el.wlaw.textContent = law; }
+    // Bouclier : une pastille par charge. Boosts : nom et temps restant.
+    const sh = h.shield, sk = sh ? sh.n + '/' + sh.max : ''; if (sk !== this.shKey) { this.shKey = sk; this.el.shrow.classList.toggle('hidden', !sh); if (sh) { const box = this.el.sh; box.textContent = ''; for (let i = 0; i < sh.max; i++) { const p = document.createElement('i'); if (i < sh.n) p.className = 'on'; box.appendChild(p); } } }
+    const fx = h.fx || ''; if (fx !== this.fxShown) { this.fxShown = fx; this.el.fx.textContent = fx; }
     this.fluxTarget = h.flux; const full = h.bag >= h.cap; this.el.bagn.textContent = `${h.bag} / ${h.cap}`; this.el.bagbar.style.width = clamp(h.bag / h.cap * 100, 0, 100) + '%'; this.el.tl.classList.toggle('full', full);
     if (h.race) { this.el.lvlname.textContent = 'Course'; this.el.lvlbar.style.width = clamp(h.alt / (h.goal || 90) * 100, 0, 100) + '%'; this.el.lvltxt.textContent = h.raceTxt || 'Le premier au Phare l\u2019emporte'; }
     else if (h.phare) { this.el.lvlname.textContent = 'Phare rallumé'; this.el.lvlbar.style.width = '100%'; this.el.lvltxt.textContent = `${fmt(h.sold)} ${FLUX} rendus au ciel`; }
@@ -85,6 +94,11 @@ export class UI {
   denyLabel(el) { el.classList.remove('deny'); void el.offsetWidth; el.classList.add('deny'); }
   placeLabel(el, x, y, scale, visible, near) { if (!visible) { if (el._v !== false) { el._v = false; el.classList.add('off'); } return; } if (el._v !== true) { el._v = true; el.classList.remove('off'); } if (el._n !== near) { el._n = near; el.classList.toggle('near', near); } el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%) scale(${scale.toFixed(3)})`; }
 
+  // Stèle des Veilleurs : la question, quatre réponses. Après une réponse : la bonne en vert, l'erreur en rouge, l'explication.
+  stele(r) { $('st-q').textContent = r.q; this.stBtns.forEach((b, i) => { b.lastElementChild.textContent = r.choices[i]; b.classList.remove('good', 'bad'); b.disabled = false; }); $('st-msg').textContent = 'Une bonne réponse charge le bouclier.'; $('st-msg').className = 'msg'; $('st-next').classList.add('hidden'); if (this.modal !== 'stele') this.openModal('stele'); }
+  steleResult(i, ok, text, won) { this.stBtns.forEach((b, k) => { b.disabled = true; b.classList.toggle('good', k === ok); b.classList.toggle('bad', k === i && i !== ok); }); const m = $('st-msg'); m.textContent = text; m.className = 'msg ' + (won ? 'good' : 'bad'); $('st-next').classList.toggle('hidden', !!won); }
+  // Touches des gadgets. key : un caractère par gadget (onde, grappin) : - absent, r prêt, c en recharge.
+  gadgets(key) { const set = (id, tid, c, cls) => { $(id).classList.toggle('hidden', c === '-'); $(id).classList.toggle('cd', c === 'c'); $(tid).classList.toggle('cd', c === 'c'); document.body.classList.toggle(cls, c !== '-'); }; set('g-onde', 't-onde', key[0], 'can-onde'); set('g-grap', 't-grap', key[1], 'can-grap'); }
   terminal(title, text) { $('term').querySelector('h2').textContent = title; $('term').querySelector('p').textContent = text; this.openModal('term'); }
   ending(s) { const m = Math.floor(s.time / 60), sec = Math.floor(s.time % 60); $('e-time').textContent = `${m} min ${String(sec).padStart(2, '0')}`; $('e-cry').textContent = fmt(s.crystals); $('e-best').textContent = Math.round(s.best) + ' m'; $('e-falls').textContent = s.falls; $('e-title').textContent = s.world > 1 ? 'Phare rallumé — archipel ' + roman(s.world) : 'Le Phare est rallumé'; this.openModal('ending'); }
   openModal(id) { this.modal = id; this.screen(id); this.cb.modal && this.cb.modal(true); }
