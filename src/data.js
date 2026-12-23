@@ -50,11 +50,16 @@ export const BOOSTS = {
 export const GADGETS = {
   drone: { name: 'Drone récolteur', model: 'miner_ship', need: 1, world: 1, cost: [350, 30000, 180000], range: [9, 13, 18], zap: [0.35, 0.6, 1], desc: l => `Vous suit, attire les éclats à ${[9, 13, 18][l]} m et entame le cristal visé, ou le plus proche.` },
   onde: { name: 'Onde de choc', model: 'satellite_dish', need: 2, world: 1, cost: [2800, 60000, 320000], r: [6, 8, 10], mul: [3, 5, 8], cd: [9, 8, 7], desc: l => `Touche R : frappe tout ce qui se trouve à ${[6, 8, 10][l]} m, cristaux et sentinelles.` },
-  grappin: { name: 'Grappin de Flux', model: 'turret', need: 3, world: 1, cost: [14000], range: [66], desc: () => 'Touche G : visez une ancre (anneau doré) pour être tiré jusqu\u2019à l\u2019île.' },
+  grappin: { name: 'Grappin de Flux', model: 'turret', need: 3, world: 1, cost: [14000], range: [66], cd: 8, desc: () => 'Touche G, près du bord : tire jusqu\u2019à l\u2019anneau doré de l\u2019île suivante. Une île à la fois, puis 8 secondes de recharge.' },
   relais: { name: 'Relais de poche', model: 'generator_large', need: 0, world: 2, cost: [90000, 400000], cd: [150, 80], desc: l => `Vend le sac à distance, sans redescendre. Une fois toutes les ${[150, 80][l]} secondes.` },
 };
 // Bouclier : obtenu à la Stèle des Veilleurs, contre une énigme. Il encaisse les coups à la place du sac.
 export const SHIELD = { base: 3, max: 6 };
+// Tente du camp : énigme en deux étapes ; juste, dur secondes d'invincibilité puis cd secondes avant la suivante ; fausse, miss secondes d'attente.
+export const TENT = { dur: 60, cd: 180, miss: 45 };
+// Duel (multijoueur) : chacun part avec life points de vie. Un coup reçu en retire hit, une chute fall ; une énigme en rend heal[niveau - 1],
+// un cristal brisé crystal, un adversaire mis hors jeu ko. À zéro : hors jeu out secondes, puis retour avec back points. Le score est la vie au terme du temps.
+export const DUEL = { life: 100, max: 999, hit: 12, fall: 15, heal: [20, 25, 30], miss: 5, crystal: 3, ko: 20, out: 4, back: 30, dur: 240, steleCd: 25, steleMiss: 12 };
 // Adversaires : cinq espèces humanoïdes (modèles Quaternius, CC0), teintées en pastel. Elles servent de sentinelles (taille h) et de Gardiens (géants).
 export const FOES = {
   yeti: { name: 'Sentinelle pâle', h: 2.0, speed: 4.6 },
@@ -77,13 +82,17 @@ export const LAWS = {
   brume: { name: 'Brume dorée', desc: 'On n\u2019y voit pas loin. Suivez les lueurs.', fog: 2.1 },
 };
 export const LAW_ORDER = ['geants', 'nuit', 'leger', 'garnison', 'courants', 'essaim', 'brume'];
-// Défi d'archipel : un objectif annexe, payé en Flux (part du prix du Phare).
+// Mission d'archipel : un but propre à chaque archipel, payé en Flux (part du prix du Phare). Deux archipels de suite n'ont jamais la même.
+// ids : la mission se joue en des lieux précis, un par île citée (voir World.sites).
 export const DEFIS = {
   foes: { n: 6, txt: n => `Vaincre ${n} sentinelles`, part: 0.04 },
-  coeurs: { n: 3, txt: n => `Briser ${n} Cœurs de Veilleur`, part: 0.12 },
-  gardiens: { n: 3, txt: n => `Vaincre ${n} Gardiens`, part: 0.15 },
+  sceaux: { n: 4, txt: n => `Réveiller ${n} sceaux des Veilleurs`, part: 0.3, ids: ['B', 'D', 'E', 'G'] },
+  gardiens: { n: 3, txt: n => `Vaincre ${n} Gardiens`, part: 0.3 },
+  bornes: { n: 3, txt: n => `Répondre juste à ${n} bornes des Veilleurs`, part: 0.3, ids: ['A', 'E', 'J'] },
+  coeurs: { n: 3, at: ['C', 'D', 'G'], txt: n => `Briser ${n} Cœurs de Veilleur`, part: 0.25 },
+  eclair: { n: 1, txt: () => 'Réussir l\u2019épreuve du sablier', part: 0.3, to: 'E' },
 };
-export const DEFI_ORDER = ['foes', 'gardiens', 'coeurs'];
+export const DEFI_ORDER = ['foes', 'sceaux', 'gardiens', 'bornes', 'coeurs', 'eclair'];
 
 // Dons des Gardiens : ils ne s'achètent pas.
 export const PERKS = {
@@ -137,6 +146,13 @@ export const LINES = {
   bossS: ['INTENDANT VEHL', 'Le verrou a cédé. Il ne reste que vous, le Phare, et ma signature au bas de l\u2019ordre d\u2019extinction.'],
   foe: ['INTENDANT VEHL', 'Les sentinelles ne dorment pas, L-17. Elles gardent ce que j\u2019ai classé. Leurs coups vident les sacs.'],
   stele: ['LUMEN', 'Une stèle des Veilleurs. Elle pose une question, et donne un bouclier à qui répond juste.'],
+  m_sceaux: ['INTENDANT VEHL', 'Quatre sceaux tiennent cet archipel en sommeil. Le Dominion préfère qu\u2019ils y restent, L-17.'],
+  m_gardiens: ['INTENDANT VEHL', 'Trois Gardiens veillent ici. Aucun dossier ne mentionne qu\u2019un L-17 en soit revenu.'],
+  m_bornes: ['LUMEN', 'Des bornes des Veilleurs. Chacune garde une question. Trois réponses justes, et le Phare sera plus proche.'],
+  m_coeurs: ['LUMEN', 'Des Cœurs de Veilleur battent encore dans la roche. En briser trois rendra au Phare une part de sa lumière.'],
+  m_eclair: ['LUMEN', 'Un sablier des Veilleurs. Le retourner lance une épreuve : atteindre l\u2019île marquée avant le dernier grain.'],
+  m_done: ['INTENDANT VEHL', 'Mission accomplie. Je note que le Dominion ne vous avait rien demandé.'],
+  tente: ['LUMEN', 'Les Veilleurs gardaient leurs meilleures questions sous la toile. Tant que la réponse me porte, rien ne m\u2019atteint.'],
   shield: ['LUMEN', 'Le bouclier prend les coups à ma place. Quand il est vide, la Stèle en redonne un contre une autre énigme.'],
   drone: ['INTENDANT VEHL', 'Ce drone portait mon matricule. Vous lui avez appris à ramasser pour vous.'],
   grappin: ['LUMEN', 'Les anneaux dorés sont des ancres. Le grappin m\u2019y tire d\u2019un trait.'],

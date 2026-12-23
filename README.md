@@ -16,8 +16,9 @@ Jeu 3D à la première personne, jouable dans le navigateur. On récolte des éc
 | Ruée (une fois achetée) | F ou clic droit | bouton Ruée |
 | Planer (une fois gagné) | Espace maintenu en l'air | bouton Saut maintenu |
 | Onde de choc (une fois achetée) | R | bouton Onde |
-| Grappin (une fois acheté) | G, en visant une ancre dorée | bouton Grappin |
-| Répondre à l'énigme de la Stèle | 1, 2, 3, 4 ou clic | toucher la réponse |
+| Grappin (une fois acheté) | G, près du bord de l'île | bouton Grappin, allumé quand une ancre est à portée (inutile de viser) |
+| Couper ou remettre le drone | T | bouton Drone |
+| Répondre à une énigme (Stèle, tente, borne) | 1, 2, 3, 4 ou clic | toucher la réponse |
 | Pause, options | Échap | bouton en haut à droite |
 
 La partie s'enregistre seule dans le navigateur (JSON, `localStorage`). Le menu Sauvegarde permet de copier ce JSON ou d'en charger un.
@@ -49,14 +50,18 @@ Un gadget se débloque à chaque palier de la Balise, un quatrième au deuxième
 
 | Gadget | Débloqué | Effet |
 |---|---|---|
-| Drone récolteur | palier 1 | suit le joueur, attire les éclats, entame le cristal visé |
+| Drone récolteur | palier 1 | suit le joueur, attire les éclats, entame le cristal visé ; se coupe et se remet d'une touche, le choix est enregistré |
 | Onde de choc | palier 2 | frappe tout ce qui se trouve autour, cristaux et sentinelles |
-| Grappin de Flux | palier 3 | tire le joueur jusqu'à l'île d'une ancre dorée visée, à 66 m au plus |
+| Grappin de Flux | palier 3 | tire le joueur jusqu'à l'île suivante, une île à la fois : il ne prend que les ancres qui quittent l'île où l'on se tient, depuis son bord, puis se recharge 8 secondes après l'atterrissage |
 | Relais de poche | archipel 2 | vend le sac à distance, sans redescendre à la Balise |
 
 ## Ce qui change d'un archipel à l'autre
 
-Chaque archipel tiré au hasard combine une silhouette (tour, plateau large, spirale), une loi, une espèce d'adversaires et un défi. Les sept lois : Air léger (on saute plus haut), Cristaux géants, Nuit des Veilleurs, Garnison (deux fois plus de sentinelles), Courants ascendants (des colonnes d'air portent d'une île à l'autre), Essaim (cristaux petits et nombreux), Brume dorée. Le défi, affiché sous l'objectif, rapporte une prime : vaincre 6 sentinelles, briser 3 cœurs de cristal ou vaincre 3 Gardiens. Silhouette, loi, espèce et défi tournent chacun à leur rythme : la même combinaison ne revient qu'au bout de 105 archipels.
+Chaque archipel tiré au hasard combine une silhouette (tour, plateau large, spirale), une loi, une espèce d'adversaires et un défi. Les sept lois : Air léger (on saute plus haut), Cristaux géants, Nuit des Veilleurs, Garnison (deux fois plus de sentinelles), Courants ascendants (des colonnes d'air portent d'une île à l'autre), Essaim (cristaux petits et nombreux), Brume dorée. Silhouette, loi, espèce et mission tournent chacune à leur rythme.
+
+Chaque archipel donne une mission différente de la précédente, affichée sous l'objectif et payée en Flux (une part du prix du Phare) : vaincre 6 sentinelles, réveiller 4 sceaux des Veilleurs posés sur quatre îles, vaincre 3 Gardiens, répondre juste à 3 bornes à énigme, briser 3 Cœurs de Veilleur signalés par une colonne rose, ou réussir l'épreuve du sablier (rejoindre une île donnée en temps limité). Les six missions se suivent dans cet ordre, d'archipel en archipel.
+
+La tente du premier terrain s'ouvre avec E. Elle pose une énigme en deux étapes (niveau 10 à 12 ans), une seule tentative. Une bonne réponse rend invincible 60 secondes : aucun coup ne repousse ni ne vide le sac. La tente se rouvre 3 minutes plus tard, 45 secondes après une erreur.
 
 ## Multijoueur
 
@@ -65,7 +70,8 @@ Chaque archipel tiré au hasard combine une silhouette (tour, plateau large, spi
 Dans un salon, « Jouer l'histoire ensemble » emmène tous les joueurs présents dans la partie de celui qui clique : il devient l'hôte et sa partie devient celle du groupe. Les autres peuvent rejoindre en cours de route depuis le salon.
 
 - En commun : le Flux, les outils, les améliorations, les gadgets, les paliers de la Balise, les Gardiens vaincus et leurs bonus, le défi, le Phare, le Passage. Une vente ou un achat de n'importe quel joueur compte pour tous.
-- À chacun : son sac, son bouclier, ses boosts, ses cristaux et ses sentinelles (chaque écran a les siens). Un Gardien vaincu par un joueur tombe chez tous.
+- À chacun : son sac, son bouclier, ses boosts et ses cristaux.
+- Sentinelles et Gardiens sont les mêmes pour tous : l'hôte les anime et diffuse leur état huit fois par seconde, chaque coup porté par un invité lui est transmis, et les éclats lâchés vont à chacun selon les dégâts qu'il a faits.
 - Le Passage emmène tout le groupe sur le même archipel.
 - La partie est enregistrée chez l'hôte seulement. Un invité retrouve sa partie solo intacte en quittant ; ce que son sac contenait à ce moment est perdu.
 - Si l'hôte quitte ou perd la liaison, l'histoire s'arrête pour les invités, qui reviennent au salon.
@@ -79,9 +85,20 @@ Dans un salon, « Jouer l'histoire ensemble » emmène tous les joueurs présent
 
 Un salon relie au plus huit joueurs. Chaque joueur voit les avatars des autres avec leur pseudo, jamais le sien : la vue reste à la première personne. Points par manche : 10, 6, 4, 3, 2, 1 selon l'ordre d'arrivée, rien sans arriver. Ils s'additionnent d'une manche à l'autre et restent enregistrés dans le navigateur. La partie solo n'est pas touchée par une course. Il n'y a pas de sentinelles en course.
 
+### Duel
+
+« Lancer un duel » envoie les joueurs du salon sur un archipel tiré au hasard pour quatre minutes. Chacun part avec 100 points de vie, et ces points sont le score : le plus haut total à la fin l'emporte.
+
+- Un coup d'outil reçu retire 12 points, une chute 15.
+- Huit stèles posent une énigme de calcul (niveau 10 à 12 ans). Une bonne réponse rend 20, 25 ou 30 points selon la difficulté, une erreur en retire 5. Un joueur est protégé pendant qu'il répond.
+- Briser un cristal rend 3 points.
+- À zéro, le joueur est hors jeu 4 secondes, revient au départ avec 30 points, et celui qui l'a mis hors jeu en gagne 20.
+
+Le classement donne les mêmes points de manche que la course (10, 6, 4, 3, 2, 1).
+
 ### Comment ça tient dans l'offre gratuite de GitHub
 
-GitHub Pages ne sert que la page, comme avant ; il n'y a ni serveur de jeu ni compte à créer. Les navigateurs d'un même salon se trouvent par des relais publics et gratuits (protocole Nostr, messages éphémères), puis échangent leurs positions directement entre eux (WebRTC), dix fois par seconde. Les relais ne voient que la poignée de main, chiffrée avec une clef tirée du code du salon. Le classement repose sur le temps de course mesuré par chaque joueur, pas sur l'ordre d'arrivée des messages.
+GitHub Pages ne sert que la page, comme avant ; il n'y a ni serveur de jeu ni compte à créer. Les navigateurs d'un même salon se trouvent par des relais publics et gratuits (protocole Nostr, messages éphémères), puis échangent leurs positions directement entre eux (WebRTC), quinze fois par seconde, sur un canal sans retransmission : un paquet perdu est remplacé par le suivant au lieu de retarder les autres. Chaque avatar est affiché 120 millisecondes en arrière, par interpolation entre deux positions reçues, ce qui lui donne un déplacement régulier ; ses gestes (coup d'outil, ruée, onde, grappin, coup reçu) voyagent dans le même paquet. Pendant une partie à plusieurs, le menu Pause n'arrête plus le monde. Les relais ne voient que la poignée de main, chiffrée avec une clef tirée du code du salon. Le classement repose sur le temps de course mesuré par chaque joueur, pas sur l'ordre d'arrivée des messages.
 
 Ce que cela implique :
 
@@ -103,6 +120,14 @@ Sur iPhone, Safari n'offre pas le plein écran aux pages web : « Partager », p
 - `web/` : manifeste et icônes copiés dans `docs/` à la construction.
 - `tools/` : préparation des modèles, icônes, essais automatisés.
 
+## Grain des surfaces et qualité
+
+À partir de la qualité moyenne, une texture de détail en niveaux de gris module la couleur, la rugosité et (qualités haute et ultra) le relief des surfaces : herbe, roche, bois, métal, toile, pelage des créatures. Elle est projetée selon trois axes, sans coordonnées de texture, et dessinée par le code au lancement (`src/detail.js`). Les personnages reçoivent en plus un liseré de lumière sur leur contour. En qualité basse rien de cela n'est créé : la charge reste celle de la version précédente (230 appels de dessin et 192 000 triangles au départ).
+
+Une image placée dans `assets/tex/` sous le nom `detail_herbe`, `detail_roche`, `detail_peau`, `detail_toile`, `detail_bois` ou `detail_metal` (webp, jpg ou png) remplace le dessin par le code à la reconstruction ; `tente.*` habille le panneau de la tente.
+
+La qualité ultra ajoute des vols d'oiseaux, des papillons sur les îles, davantage d'îles lointaines, de nuages et de décor.
+
 ## Reconstruire
 
 ```
@@ -123,6 +148,8 @@ Essais des ajouts de décembre 2026 : `node tools/t1.mjs boss` fait battre les q
 Deux essais surveillent le rendu sur les cartes Apple, où `pow()` d'une base négative rend NaN alors que le rendu logiciel de Chrome rend un nombre fini : `EMU=1 node tools/t1.mjs nan` reproduit ce comportement et compte les pixels invalides de l'image HDR vue par vue (attendu : 0), `node tools/t1.mjs guard` force un halo à émettre une valeur invalide et vérifie que le reste de l'écran reste intact.
 
 Essais de la mise à jour « adversaires et coopération » : `node tools/t1.mjs foes` (sentinelles, énigme, bouclier, boosts, gadgets), `GRAINES=2:3,3:8 node tools/t1.mjs grap` (chaque ancre du grappin), `GRAINES=2:3,3:8 node tools/t1.mjs paths` (chemins des archipels, avec leur loi), `N=2,3,4 node tools/t1.mjs tour` (vues d'ensemble), `node tools/coop_test.mjs` (histoire à deux joueurs dans deux pages : ventes, achats, Gardien, Phare, Passage, départs ; mêmes options `RELAIS=` et `VIEUX=1` que `multi_test.mjs`), `MOBILE=1 Q=local node tools/t1.mjs tactile` (nouveautés au doigt, `VUE=800x399` pour la fenêtre de la Kidicom).
+
+Essais de la mise à jour « duel, grain et missions » : `node tools/duel_test.mjs` (duel à deux joueurs), `node tools/coop_test.mjs` (sentinelle et Gardien frappés par l'invité), `node tools/t1.mjs histoire` (tente, drone, grappin, six missions), `node tools/t1.mjs sites` (emplacements de mission sur 30 archipels), `node tools/t1.mjs grain` et `ultra` (captures et charge par qualité).
 
 ## Crédits
 

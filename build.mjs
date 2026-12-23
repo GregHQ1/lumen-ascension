@@ -8,7 +8,13 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const b64dir = (dir, ext) => Object.fromEntries(fs.readdirSync(path.join(root, dir)).filter(f => f.endsWith(ext)).sort().map(f => [f.slice(0, -ext.length), fs.readFileSync(path.join(root, dir, f)).toString('base64')]));
 
-const assets = { models: b64dir('assets/models', '.glb'), audio: b64dir('assets/audio', '.ogg'), tex: { cloud: fs.readFileSync(path.join(root, 'assets/tex/cloud.webp')).toString('base64') } };
+const MIME = { webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+const dataUri = f => `data:${MIME[f.split('.').pop().toLowerCase()]};base64,${fs.readFileSync(path.join(root, 'assets/tex', f)).toString('base64')}`;
+const texFiles = fs.readdirSync(path.join(root, 'assets/tex')).filter(f => MIME[f.split('.').pop().toLowerCase()]).sort();
+// Images facultatives : detail_<nom>.* remplace le grain dessiné par le code (herbe, roche, peau, toile, bois, metal) ; tente.* habille le panneau de la tente.
+const detail = Object.fromEntries(texFiles.filter(f => f.startsWith('detail_')).map(f => [f.slice(7, f.lastIndexOf('.')), dataUri(f)]));
+const tente = texFiles.find(f => f.startsWith('tente.'));
+const assets = { models: b64dir('assets/models', '.glb'), audio: b64dir('assets/audio', '.ogg'), tex: { cloud: fs.readFileSync(path.join(root, 'assets/tex/cloud.webp')).toString('base64'), detail } };
 const res = await build({
   entryPoints: [path.join(root, 'src/main.js')], bundle: true, format: 'iife', minify: !process.argv.includes('--dev'), write: false, target: 'es2019', supported: { bigint: true }, // BigInt (Chrome 67) sert aux signatures du multijoueur
   // lisible par Chrome 74 (WebView Android de 2019) : ni ?. ni ?? legalComments: 'none',
@@ -21,6 +27,8 @@ const js = esc(res.outputFiles[0].text), data = esc('window.__LUMEN_ASSETS__=' +
 let html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
 if (!html.includes('/*__ASSETS__*/') || !html.includes('/*__BUNDLE__*/')) throw new Error('repères absents du gabarit');
 html = html.replace('/*__ASSETS__*/', () => data).replace('/*__BUNDLE__*/', () => js);
+if (!html.includes('/*__TENTE__*/')) throw new Error('repère TENTE absent du gabarit');
+html = html.replace('/*__TENTE__*/', () => tente ? `#stele.tente .panel{background-image:linear-gradient(rgba(16,12,8,.72),rgba(16,12,8,.9)),url(${dataUri(tente)})}` : '');
 if (!html.includes('<!--HEAD-->')) throw new Error('repère HEAD absent du gabarit');
 // Version hébergée : le manifeste et les icônes permettent d'installer le jeu sur l'écran d'accueil d'un téléphone.
 const pagesHead = '<link rel="manifest" href="manifest.webmanifest">\n<link rel="icon" type="image/png" href="icon-192.png">\n<link rel="apple-touch-icon" href="icon-180.png">';

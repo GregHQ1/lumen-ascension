@@ -55,7 +55,8 @@ export class UI {
     const sh = h.shield, sk = sh ? sh.n + '/' + sh.max : ''; if (sk !== this.shKey) { this.shKey = sk; this.el.shrow.classList.toggle('hidden', !sh); if (sh) { const box = this.el.sh; box.textContent = ''; for (let i = 0; i < sh.max; i++) { const p = document.createElement('i'); if (i < sh.n) p.className = 'on'; box.appendChild(p); } } }
     const fx = h.fx || ''; if (fx !== this.fxShown) { this.fxShown = fx; this.el.fx.textContent = fx; }
     this.fluxTarget = h.flux; const full = h.bag >= h.cap; this.el.bagn.textContent = `${h.bag} / ${h.cap}`; this.el.bagbar.style.width = clamp(h.bag / h.cap * 100, 0, 100) + '%'; this.el.tl.classList.toggle('full', full);
-    if (h.race) { this.el.lvlname.textContent = 'Course'; this.el.lvlbar.style.width = clamp(h.alt / (h.goal || 90) * 100, 0, 100) + '%'; this.el.lvltxt.textContent = h.raceTxt || 'Le premier au Phare l\u2019emporte'; }
+    if (h.life) { const v = Math.round(h.life.v); this.el.lvlname.textContent = 'Duel — points de vie'; this.el.lvlbar.style.width = clamp(h.life.v / Math.max(h.life.max, 1) * 100, 0, 100) + '%'; this.el.lvltxt.textContent = v + ' PV' + (h.raceTxt ? ' · ' + h.raceTxt : ''); }
+    else if (h.race) { this.el.lvlname.textContent = 'Course'; this.el.lvlbar.style.width = clamp(h.alt / (h.goal || 90) * 100, 0, 100) + '%'; this.el.lvltxt.textContent = h.raceTxt || 'Le premier au Phare l\u2019emporte'; }
     else if (h.phare) { this.el.lvlname.textContent = 'Phare rallumé'; this.el.lvlbar.style.width = '100%'; this.el.lvltxt.textContent = `${fmt(h.sold)} ${FLUX} rendus au ciel`; }
     else if (h.next === null) { this.el.lvlname.textContent = `Balise — palier ${h.level}`; this.el.lvlbar.style.width = '100%'; this.el.lvltxt.textContent = 'Dernier palier atteint : montez au Phare'; }
     else { this.el.lvlname.textContent = h.level ? `Balise — palier ${h.level}` : (h.sold ? 'Balise réveillée' : 'Balise éteinte'); this.el.lvlbar.style.width = clamp((h.sold - h.prev) / (h.next - h.prev) * 100, 0, 100) + '%'; this.el.lvltxt.textContent = `${fmt(h.sold)} / ${fmt(h.next)} ${FLUX} vendus`; }
@@ -68,7 +69,7 @@ export class UI {
   }
   // Barre du Gardien en cours de combat.
   boss(b) { const k = b ? b.name + '|' + Math.round(b.frac * 200) + '|' + b.note : ''; if (k === this.bossKey) return; this.bossKey = k; this.el.boss.classList.toggle('on', !!b); if (!b) return; this.el.bossn.textContent = b.name; this.el.bossbar.style.width = clamp(b.frac * 100, 0, 100) + '%'; this.el.bosst.textContent = b.note; }
-  bump(what) { const e = what === 'bag' ? this.el.bagn : this.el.fluxBox; e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); }
+  bump(what) { const e = what === 'bag' ? this.el.bagn : what === 'life' ? this.el.lvltxt : this.el.fluxBox; e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); }
   objective(t) { if (this.el.obj.textContent !== t) this.el.obj.textContent = t; }
   target(t) {
     const c = this.el.cross, n = this.el.tname; if (!t) { c.classList.remove('on', 'locked'); n.classList.remove('on'); return; }
@@ -95,10 +96,17 @@ export class UI {
   placeLabel(el, x, y, scale, visible, near) { if (!visible) { if (el._v !== false) { el._v = false; el.classList.add('off'); } return; } if (el._v !== true) { el._v = true; el.classList.remove('off'); } if (el._n !== near) { el._n = near; el.classList.toggle('near', near); } el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%) scale(${scale.toFixed(3)})`; }
 
   // Stèle des Veilleurs : la question, quatre réponses. Après une réponse : la bonne en vert, l'erreur en rouge, l'explication.
-  stele(r) { $('st-q').textContent = r.q; this.stBtns.forEach((b, i) => { b.lastElementChild.textContent = r.choices[i]; b.classList.remove('good', 'bad'); b.disabled = false; }); $('st-msg').textContent = 'Une bonne réponse charge le bouclier.'; $('st-msg').className = 'msg'; $('st-next').classList.add('hidden'); if (this.modal !== 'stele') this.openModal('stele'); }
-  steleResult(i, ok, text, won) { this.stBtns.forEach((b, k) => { b.disabled = true; b.classList.toggle('good', k === ok); b.classList.toggle('bad', k === i && i !== ok); }); const m = $('st-msg'); m.textContent = text; m.className = 'msg ' + (won ? 'good' : 'bad'); $('st-next').classList.toggle('hidden', !!won); }
+  // Fenêtre d'énigme : la Stèle, la tente (cls 'tente' : intérieur de la tente en fond), une borne, une stèle de duel.
+  stele(r, cx) { $('st-title').textContent = cx.title; $('stele').classList.toggle('tente', cx.cls === 'tente'); $('st-q').textContent = r.q; this.stBtns.forEach((b, i) => { b.lastElementChild.textContent = r.choices[i]; b.classList.remove('good', 'bad'); b.disabled = false; }); $('st-msg').textContent = cx.hint; $('st-msg').className = 'msg'; $('st-next').classList.add('hidden'); if (this.modal !== 'stele') this.openModal('stele'); }
+  // once : une seule tentative, pas d'autre énigme à proposer.
+  steleResult(i, ok, text, won, once) { this.stBtns.forEach((b, k) => { b.disabled = true; b.classList.toggle('good', k === ok); b.classList.toggle('bad', k === i && i !== ok); }); const m = $('st-msg'); m.textContent = text; m.className = 'msg ' + (won ? 'good' : 'bad'); $('st-next').classList.toggle('hidden', !!won || !!once); }
   // Touches des gadgets. key : un caractère par gadget (onde, grappin) : - absent, r prêt, c en recharge.
-  gadgets(key) { const set = (id, tid, c, cls) => { $(id).classList.toggle('hidden', c === '-'); $(id).classList.toggle('cd', c === 'c'); $(tid).classList.toggle('cd', c === 'c'); document.body.classList.toggle(cls, c !== '-'); }; set('g-onde', 't-onde', key[0], 'can-onde'); set('g-grap', 't-grap', key[1], 'can-grap'); }
+  // key : onde, grappin, drone, puis le nom de l'île que le grappin atteindrait. - absent, r prêt, c en recharge, n sans ancre à portée, o coupé.
+  gadgets(key) {
+    const set = (id, tid, c, cls) => { $(id).classList.toggle('hidden', c === '-'); $(id).classList.toggle('cd', c === 'c' || c === 'n' || c === 'o'); $(tid).classList.toggle('cd', c === 'c' || c === 'n' || c === 'o'); document.body.classList.toggle(cls, c !== '-'); };
+    set('g-onde', 't-onde', key[0], 'can-onde'); set('g-grap', 't-grap', key[1], 'can-grap'); set('g-drone', 't-drone', key[2], 'can-drone');
+    const to = key.slice(3); $('g-grap-to').textContent = key[1] === 'r' && to ? ' → ' + to : ''; $('t-grap').classList.toggle('ready', key[1] === 'r'); $('g-drone-st').textContent = key[2] === 'o' ? ' coupé' : ''; $('t-drone').lastChild.textContent = key[2] === 'o' ? 'Drone coupé' : 'Drone';
+  }
   terminal(title, text) { $('term').querySelector('h2').textContent = title; $('term').querySelector('p').textContent = text; this.openModal('term'); }
   ending(s) { const m = Math.floor(s.time / 60), sec = Math.floor(s.time % 60); $('e-time').textContent = `${m} min ${String(sec).padStart(2, '0')}`; $('e-cry').textContent = fmt(s.crystals); $('e-best').textContent = Math.round(s.best) + ' m'; $('e-falls').textContent = s.falls; $('e-title').textContent = s.world > 1 ? 'Phare rallumé — archipel ' + roman(s.world) : 'Le Phare est rallumé'; this.openModal('ending'); }
   openModal(id) { this.modal = id; this.screen(id); this.cb.modal && this.cb.modal(true); }

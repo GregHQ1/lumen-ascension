@@ -36,11 +36,27 @@ const N4 = [
   r => { const a = P(r, [1.5, 2.5, 3.5, 4.5]), b = P(r, [2, 4, 6]); return { q: `Combien font ${fr(a)} × ${b} ?`, a: a * b, why: `${b} × ${Math.floor(a)} = ${b * Math.floor(a)}, et ${b} × 0,5 = ${fr(b / 2)}. En tout : ${fr(a * b)}.`, faux: [a * b + 1, a * b - b / 2, Math.floor(a) * b + 0.5] }; },
 ];
 const NIVEAUX = [N1, N2, N3, N4];
+// Énigmes de la tente : deux étapes de raisonnement, toujours avec les outils de l'école primaire et de la sixième (pas d'équation à écrire).
+const TENTE = [
+  r => { const x = R(r, 6, 19), a = R(r, 3, 9); return { q: `Lumen pense à un nombre. Il le double, puis ajoute ${a}.\nIl trouve ${2 * x + a}. À quel nombre pensait-il ?`, a: x, why: `On défait dans l\u2019ordre inverse : ${2 * x + a} − ${a} = ${2 * x}, puis ${2 * x} ÷ 2 = ${x}.`, faux: [2 * x, x + a, x - 1] }; },
+  r => { const x = R(r, 2, 6), a = R(r, 2, 5), b = a + 2 * x; return { q: `Sur une balance, 3 cristaux et un poids de ${a} kg pèsent autant qu\u2019un cristal et un poids de ${b} kg.\nCombien pèse un cristal ?`, a: x, u: ' kg', why: `On retire un cristal et ${a} kg de chaque côté : 2 cristaux pèsent ${b - a} kg, donc un cristal pèse ${x} kg.`, faux: [b - a, x + 1, x + a] }; },
+  r => { const n = R(r, 7, 12), c = R(r, 2, n - 3); return { q: `Sous la tente, il y a ${n} sièges : des tabourets à 3 pieds et des chaises à 4 pieds.\nOn compte ${3 * n + c} pieds en tout. Combien y a-t-il de chaises ?`, a: c, why: `Si tous étaient des tabourets : 3 × ${n} = ${3 * n} pieds. Il en reste ${c}, un par chaise : ${c} chaises.`, faux: [n - c, c + 1, c + 2] }; },
+  r => { const l = P(r, [2, 3, 4, 5]), k = R(r, 5, 9); return { q: `Une corde de ${l * k} m doit être coupée en morceaux de ${l} m.\nCombien de coups de lame faut-il ?`, a: k - 1, why: `${l * k} ÷ ${l} = ${k} morceaux. Le dernier coup en sépare deux : il faut ${k - 1} coups.`, faux: [k, k + 1, k - 2] }; },
+  r => { const x = R(r, 8, 14), k = P(r, [3, 4, 5]); return { q: `Un Veilleur a ${k} fois l\u2019âge de son apprenti.\nÀ eux deux, ils ont ${x * (k + 1)} ans. Quel âge a l\u2019apprenti ?`, a: x, u: ' ans', why: `Ensemble, cela fait ${k + 1} fois l\u2019âge de l\u2019apprenti : ${x * (k + 1)} ÷ ${k + 1} = ${x} ans.`, faux: [x * k, x + k, x - 2] }; },
+  r => { const e = P(r, [4, 5, 6, 8]), k = R(r, 5, 9); return { q: `Le long d\u2019un chemin de ${e * k} m, on plante un piquet tous les ${e} m, en commençant tout au début.\nCombien de piquets faut-il ?`, a: k + 1, why: `${e * k} ÷ ${e} = ${k} intervalles. Il faut un piquet de plus que d\u2019intervalles : ${k + 1}.`, faux: [k, k - 1, k + 2] }; },
+  r => { const t = R(r, 4, 7), c = R(r, 3, 8), n = P(r, [2, 3]); return { q: `${n} torches et 2 cordes coûtent ${n * t + 2 * c} ◈. Une torche coûte ${t} ◈.\nCombien coûte une corde ?`, a: c, u: ' ◈', why: `Les torches coûtent ${n} × ${t} = ${n * t} ◈. Il reste ${2 * c} ◈ pour 2 cordes : ${c} ◈ chacune.`, faux: [2 * c, c + t, c + 1] }; },
+  r => { const k = R(r, 2, 7), m = 12 * k; return { q: `Quel nombre, entre ${m - 5} et ${m + 5}, est à la fois dans la table de 4 et dans la table de 6 ?`, a: m, why: `${m} = 4 × ${m / 4} et ${m} = 6 × ${m / 6}. Aucun autre nombre entre ${m - 5} et ${m + 5} n\u2019est dans les deux tables.`, faux: [m - 4, m + 4, m - 2] }; },
+];
 
+export const enigmeTente = (rnd = Math.random) => pose(P(rnd, TENTE)(rnd), 5, rnd);
 export function enigme(niveau = 1, rnd = Math.random) {
   const n = Math.max(1, Math.min(NIVEAUX.length, Math.floor(niveau)));
   // Deux fois sur trois une question du niveau, sinon une du niveau précédent : la difficulté monte sans mur.
-  const pool = NIVEAUX[n > 1 && rnd() < 0.33 ? n - 2 : n - 1], e = P(rnd, pool)(rnd), u = e.u || '';
+  return pose(P(rnd, NIVEAUX[n > 1 && rnd() < 0.33 ? n - 2 : n - 1])(rnd), n, rnd);
+}
+// Met une énigme en forme : quatre réponses distinctes dans le désordre, dont une seule juste.
+function pose(e, n, rnd) {
+  const u = e.u || '';
   const vals = [e.a]; for (const f of e.faux) if (f > 0 && !vals.some(v => Math.abs(v - f) < 1e-9)) vals.push(f);
   for (let k = 1; vals.length < 4; k++) { const f = e.a + k * (e.a >= 20 ? 10 : 1); if (!vals.some(v => Math.abs(v - f) < 1e-9)) vals.push(f); }
   const order = vals.slice(0, 4).map((v, i) => ({ v, i, k: rnd() })).sort((x, y) => x.k - y.k);

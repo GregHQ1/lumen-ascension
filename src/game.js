@@ -1,12 +1,13 @@
 // Jeu : récolte, éclats, outil en main, Balise (vente), étals (achats), rampes, Phare, récit.
 import * as THREE from 'three';
 import { models, spawn, spawnAnimated } from './assets.js';
-import { TOOLS, CRYSTALS, CRYSTAL_ORDER, UPGRADES, BEACON, PHARE_COST, LINES, TERMINALS, FLUX, FORGE, PERKS, BOOSTS, GADGETS, SHIELD, DEFIS, clamp, lerp, damp, smooth, fmt } from './data.js';
+import { TOOLS, CRYSTALS, CRYSTAL_ORDER, UPGRADES, BEACON, PHARE_COST, LINES, TERMINALS, FLUX, FORGE, PERKS, BOOSTS, GADGETS, SHIELD, DEFIS, TENT, clamp, lerp, damp, smooth, fmt } from './data.js';
 import { Bosses } from './boss.js';
 import { Sentinels, flushFigures } from './foes.js';
-import { enigme } from './enigmes.js';
+import { enigme, enigmeTente } from './enigmes.js';
 import { roman } from './world.js';
 import { lightColumn } from './fx.js';
+import { applyDetail, dclone } from './detail.js';
 import { PLAYER } from './player.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -19,7 +20,7 @@ const IMPACT_T = 0.42;
 const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
 export class Game {
-  constructor(c) { Object.assign(this, c); this.crystals = []; this.shards = []; this.pedestals = []; this.pads = []; this.queue = []; this.t = 0; this.trauma = 0; this.fovKick = 0; this.combo = 0; this.comboT = 0; this.pickCombo = 0; this.pickT = 0; this.intensity = 0; this.selling = null; this.target = null; this.cine = 0; this.hubCyls = []; this.hubTops = []; this.hurtT = 0; this.safe = null; this.coop = null; this.pend = []; this.sellSeq = 0; this.snap = { f: 0, s: 0 }; this.relaisCd = 0; this.ondeCd = 0; this.grapCd = 0; this.fxT = 0; this.steleT = 0; this.riddle = null; this.glowK = 1; this.grab = null; this.zip = null; this.zapT = 0; this.ropeT = 0; }
+  constructor(c) { Object.assign(this, c); this.crystals = []; this.shards = []; this.pedestals = []; this.pads = []; this.queue = []; this.t = 0; this.trauma = 0; this.fovKick = 0; this.combo = 0; this.comboT = 0; this.pickCombo = 0; this.pickT = 0; this.intensity = 0; this.selling = null; this.target = null; this.cine = 0; this.hubCyls = []; this.hubTops = []; this.hurtT = 0; this.safe = null; this.coop = null; this.pend = []; this.sellSeq = 0; this.snap = { f: 0, s: 0 }; this.relaisCd = 0; this.ondeCd = 0; this.grapCd = 0; this.fxT = 0; this.steleT = 0; this.riddle = null; this.glowK = 1; this.grab = null; this.zip = null; this.zapT = 0; this.ropeT = 0; this.actK = 0; this.actN = 0; this.netQ = new Map(); this.spots = []; this.invT = 0; this.life = null; this.pty = [{ id: '', me: true, x: 0, y: 0, z: 0, ok: false }]; }
 
   get S() { return this.save.data; }
   bagCount() { return this.S.bag.reduce((a, b) => a + b, 0); }
@@ -32,10 +33,13 @@ export class Game {
   phareCost() { const n = this.world.spec.n || 1; return Math.round(PHARE_COST * this.mult() * (1 + 0.25 * (n - 1)) / 1000) * 1000; }
   power() { return Math.pow(FORGE.step, this.S.up.forge || 0) * (this.boostOn('ardeur') ? 2 : 1); }
   race() { return !!this.world.spec.race; }
-  magnetR() { const d = this.S.gad.drone | 0; return Math.max(UPGRADES.aimant.levels[this.S.up.aimant].r, d > 0 && !this.race() ? GADGETS.drone.range[d - 1] : 0); }
+  magnetR() { const d = this.S.droneOff ? 0 : this.S.gad.drone | 0; return Math.max(UPGRADES.aimant.levels[this.S.up.aimant].r, d > 0 && !this.race() ? GADGETS.drone.range[d - 1] : 0); }
   law() { return this.world.law || {}; }
   worldN() { return this.world.spec.n || 1; }
   guest() { return !!(this.coop && this.coop.guest); }
+  // Joueurs présents : le joueur local et, chez l'hôte d'une histoire commune, ses compagnons (position reçue du réseau).
+  // ok : en état d'être visé (en jeu, pas en cours de rappel).
+  party(playing) { const l = this.pty, me = l[0], p = this.player.pos; l.length = 1; me.x = p.x; me.y = p.y; me.z = p.z; me.ok = playing && this.rescue <= 0; if (this.coop && this.coop.others) for (const o of this.coop.others()) l.push(o); return l; }
   boostOn(k) { return (this.S.boost[k] || 0) > 0; }
   boostCost(k) { const c = BOOSTS[k].cost; return Math.round(c[Math.min(this.S.level, c.length - 1)] * this.gain()); }
   // Bouclier : il vaut pour l'archipel où il a été gagné. Une charge par coup encaissé.
@@ -68,12 +72,12 @@ export class Game {
 
   // Après un changement d'archipel : cristaux, cibles des rampes, Phare, Passage, Gardiens. La Balise et les étals ne bougent pas.
   loadWorld() {
-    const { scene, world } = this, L = this.law(); this.sentinels.clear(); this.bosses.clear(); flushFigures();
-    for (const c of this.crystals) { scene.remove(c.g); c.mat.dispose(); } this.crystals.length = 0; const m = this.mult();
+    const { scene, world } = this, L = this.law(); this.sentinels.clear(); this.bosses.clear(); flushFigures(); this.clearSpots();
+    const pvp = this.crystals.filter(c => c.pvp); for (const c of this.crystals) if (!c.pvp) { scene.remove(c.g); c.mat.dispose(); } this.crystals.length = 0; for (const c of pvp) this.crystals.push(c); this.netQ.clear(); const m = this.mult();
     this.player.gravK = L.grav || 1; this.glowK = L.night ? 1.9 : 1;
     const cgeo = models.crystal.scene.getObjectByProperty('isMesh', true).geometry, cm = models.crystal;
     const HS = { pale: 1.5, vif: 1.9, dense: 2.4, solaire: 2.9, coeur: 3.8 };
-    for (const sp of world.crystalSpots) {
+    const mk = sp => {
       // La loi de l'archipel change la tenue et le rendement des cristaux (sauf les Cœurs de Veilleur).
       const C0 = CRYSTALS[sp.type], lawed = sp.type !== 'coeur' && (L.hp || L.shards);
       const def = m === 1 && !lawed ? C0 : Object.assign({}, C0, { hp: C0.hp * m * (lawed ? L.hp || 1 : 1), shards: lawed ? Math.max(1, Math.round(C0.shards * (L.shards || 1))) : C0.shards }), h = HS[sp.type] * sp.s, s = h / cm.size.y;
@@ -81,15 +85,18 @@ export class Game {
       const mesh = new THREE.Mesh(cgeo, mat); mesh.castShadow = true; const g = new THREE.Group(); mesh.scale.setScalar(s); mesh.position.set(-cm.center.x * s, -cm.min.y * s, -cm.center.z * s); g.add(mesh);
       g.position.set(sp.x, sp.y, sp.z); g.rotation.y = sp.rot; scene.add(g);
       const cyl = { x: sp.x, z: sp.z, r: 0.5 * h / 1.7 + 0.15, y0: sp.y, y1: sp.y + h * 0.8 }; world.cyls.push(cyl);
-      this.crystals.push({ type: sp.type, def, g, mat, h, hp: def.hp, alive: true, respawn: 0, shake: 0, flash: 0, grow: 1, given: 0, cyl, center: V(sp.x, sp.y + h * 0.48, sp.z), rad: h * 0.5, hits: 0, island: sp.island });
-    }
+      const c = { type: sp.type, def, g, mat, h, hp: def.hp, alive: true, respawn: 0, shake: 0, flash: 0, grow: 1, given: 0, cyl, center: V(sp.x, sp.y + h * 0.48, sp.z), rad: h * 0.5, hits: 0, island: sp.island }; this.crystals.push(c); return c;
+    };
+    for (const sp of world.crystalSpots) mk(sp);
+    // Mission des Cœurs : un archipel n'en porte qu'un. Trois de plus sont posés sur les lieux libres des îles prévues.
+    if (world.spec.defi === 'coeurs' && !this.race()) for (const id of DEFIS.coeurs.at) { const v = world.sites && world.sites[id] && world.sites[id][0]; if (v) mk({ type: 'coeur', x: v.x, y: v.y, z: v.z, s: 0.9, rot: v.x * 1.7 % 6.283, island: id }).mission = true; }
     for (const c of this.hubCyls) world.cyls.push(c); for (const t of this.hubTops) world.tops.push(t);
     const bc = world.anchors.beacon;
     this.pads.forEach((pad, i) => { const isl = world.byId(['A', 'D', 'G'][i]), a = Math.atan2(bc.z - isl.z, bc.x - isl.x); pad.target = V(isl.x + Math.cos(a) * isl.r * 0.35, isl.y + 0.5, isl.z + Math.sin(a) * isl.r * 0.35); pad.T = 2.2 + Math.hypot(pad.target.x - pad.pos.x, pad.target.z - pad.pos.z) / 55 + (isl.y > 40 ? 0.9 : isl.y > 15 ? 0.6 : 0); pad.name = isl.name; pad.shown = undefined; });
     const S4 = world.byId('S'), ph = this.phare; ph.g.position.set(S4.x, S4.y, S4.z); ph.pos.set(S4.x, S4.y, S4.z); world.cyls.push({ x: S4.x, z: S4.z, r: 2.6, y0: S4.y, y1: S4.y + 12 }); world.tops.push({ x: S4.x, z: S4.z, r: 3.8, y: S4.y + 0.6 });
     const ga = 0.3 + Math.PI / 8 + Math.PI, gt = this.gate; gt.pos.set(S4.x + Math.cos(ga) * 10.6, S4.y, S4.z + Math.sin(ga) * 10.6); gt.g.position.copy(gt.pos); gt.g.rotation.y = -ga + Math.PI / 2;
     for (const sh of this.shards) sh.on = false; this.target = null; this.grab = null; this.lastTarget = undefined; this.ui.target(null); this.safe = null;
-    this.bosses.load(); this.sentinels.load();
+    this.bosses.load(); this.sentinels.load(); this.buildMission();
   }
 
   // Après un chargement ou une nouvelle partie : remet la scène en accord avec la sauvegarde.
@@ -97,8 +104,8 @@ export class Game {
     const S = this.S; this.setTool(S.tool, true); this.applyUpgrades(); for (const s of this.shards) s.on = false; this.selling = null;
     this.queue.length = 0; this.linePlaying = false; this.lineWait = undefined; this.audio.hush(); this.cine = 0; this.endT = 0; this.rescue = 0; this.rescued = false; this.ui.letterbox(false); this.ui.fade(false);
     const ph = this.phare; if (S.phare) this.lightPhare(true); else { ph.beam.visible = false; ph.light.intensity = 0; ph.coreMat.emissiveIntensity = 0.05; ph.coreMat.color.set(0x2a2433); ph.lit = 0; }
-    for (const c of this.crystals) { if (c.boss || c.foe) continue; c.alive = true; c.hp = c.def.hp; c.hits = 0; c.given = 0; c.respawn = 0; c.cyl.off = false; }
-    this.bosses.load(); this.sentinels.load(); this.gate.g.visible = !!S.phare && !this.race(); this.safe = null; this.hurtT = 0;
+    for (const c of this.crystals) { if (c.boss || c.foe || c.pvp) continue; c.alive = true; c.hp = c.def.hp; c.hits = 0; c.given = 0; c.respawn = 0; c.cyl.off = false; }
+    this.bosses.load(); this.sentinels.load(); this.clearSpots(); this.buildMission(); this.invT = 0; this.gate.g.visible = !!S.phare && !this.race(); this.safe = null; this.hurtT = 0;
     this.ondeCd = 0; this.grapCd = 0; this.relaisCd = 0; this.steleT = 0; this.riddle = null; this.grab = null; this.zip = null; this.pend.length = 0; this.gadKey = ''; this.defiState();
     for (const pad of this.pads) pad.shown = undefined;
     this.ring = 0; this.combo = 0; this.intensity = 0; this.trauma = 0; this.lastTarget = undefined; this.shopQuiet = true; this.refreshShop(); this.shopQuiet = false; this.syncHud();
@@ -122,7 +129,7 @@ export class Game {
       blaster_k: { h: 0.15, grip: 0.5, rot: [0, 0, 0], sw: 1, slash: 1, rest: { x: 0.24, y: -0.2, z: -0.56, rx: 0, ry: 0.06, rz: 0 } },
     }[T.model];
     const s = cfg.h / m.size.y; inner.scale.setScalar(s); inner.position.set(-m.center.x * s, (-m.min.y - m.size.y * cfg.grip) * s, -m.center.z * s);
-    inner.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.castShadow = false; o.receiveShadow = false; if (id >= 2) { o.material.emissive = new THREE.Color([0, 0, 0x1fa8d8, 0x7a3cff, 0xff9a1f][id]); o.material.emissiveIntensity = [0, 0, 0.25, 0.2, 0.08][id]; } o.material.roughness = 0.55; o.material.metalness = 0; } });
+    inner.traverse(o => { if (o.isMesh) { o.material = dclone(o.material); o.castShadow = false; o.receiveShadow = false; if (id >= 2) { o.material.emissive = new THREE.Color([0, 0, 0x1fa8d8, 0x7a3cff, 0xff9a1f][id]); o.material.emissiveIntensity = [0, 0, 0.25, 0.2, 0.08][id]; } o.material.roughness = 0.55; o.material.metalness = 0; } });
     const holder = new THREE.Group(); holder.rotation.set(...cfg.rot); holder.add(inner); g.add(holder); vm.pivot.add(g); vm.tool = g; vm.cfg = cfg; vm.equip = silent ? 1 : 0; vm.swing = -1;
     this.vmGlow.color.set([0, 0xffffff, 0x7fe9ff, 0xb48cff, 0xffc266][id]); this.vmGlow.intensity = [0, 0, 0.05, 0.08, 0.04][id];
     this.audio.stopBeam(); vm.beamOn = false; if (this.beam) this.beam.visible = false;
@@ -131,7 +138,7 @@ export class Game {
   // ---------- Balise ----------
   buildBeacon() {
     const { scene, world } = this, p = world.anchors.beacon, g = new THREE.Group(); g.position.copy(p);
-    const stone = new THREE.MeshStandardMaterial({ color: 0xe6d3c4, roughness: 0.9, flatShading: true });
+    const stone = applyDetail(new THREE.MeshStandardMaterial({ color: 0xe6d3c4, roughness: 0.9, flatShading: true }), 'roche');
     const base = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.8, 0.5, 10), stone); base.position.y = 0.25; base.receiveShadow = true; base.castShadow = true; g.add(base);
     const step = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 0.4, 10), stone); step.position.y = 0.7; step.castShadow = true; step.receiveShadow = true; g.add(step);
     const glow = new THREE.MeshStandardMaterial({ color: 0x0c1a2a, emissive: 0x4fdcff, emissiveIntensity: 2.2 });
@@ -151,7 +158,7 @@ export class Game {
     const { scene, world } = this, b = world.anchors.beacon;
     // Seize places à 20° autour de la Balise. La dernière, côté camp, reste libre : c'est l'entrée du parvis.
     const items = [{ kind: 'stele' }, { kind: 'boost', id: 'afflux' }, { kind: 'boost', id: 'ardeur' }, { kind: 'tool', id: 2 }, { kind: 'tool', id: 3 }, { kind: 'tool', id: 4 }, { kind: 'up', id: 'forge' }, { kind: 'up', id: 'sac' }, { kind: 'up', id: 'aimant' }, { kind: 'up', id: 'bottes' }, { kind: 'up', id: 'dash' }, { kind: 'gad', id: 'drone' }, { kind: 'gad', id: 'onde' }, { kind: 'gad', id: 'grappin' }, { kind: 'gad', id: 'relais' }];
-    const metal = new THREE.MeshStandardMaterial({ color: 0x3a3f5c, roughness: 0.45, metalness: 0.6, flatShading: true }), stone = new THREE.MeshStandardMaterial({ color: 0xe6d3c4, roughness: 0.9, flatShading: true });
+    const metal = applyDetail(new THREE.MeshStandardMaterial({ color: 0x3a3f5c, roughness: 0.45, metalness: 0.6, flatShading: true }), 'metal'), stone = applyDetail(new THREE.MeshStandardMaterial({ color: 0xe6d3c4, roughness: 0.9, flatShading: true }), 'roche');
     const baseGeo = new THREE.CylinderGeometry(0.72, 0.95, 0.9, 8), ringGeo = new THREE.TorusGeometry(0.78, 0.05, 6, 32);
     const fit = (name, D) => { const m = models[name]; return D * m.size.y / Math.max(m.size.x, m.size.y, m.size.z); }; // plus grande dimension : D mètres
     items.forEach((it, i) => {
@@ -162,7 +169,7 @@ export class Game {
         const base = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.55, 0.5, 8), stone); base.position.y = 0.25; base.castShadow = true; base.receiveShadow = true; g.add(base);
         const ring = new THREE.Mesh(new THREE.TorusGeometry(1.36, 0.06, 6, 36), ringMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.53; g.add(ring);
         halo = lightColumn(1.1, 6, col, 0.45); halo.position.y = 0.53; g.add(halo);
-        item = spawn('obelisk', 3.3); item.position.y = 0.5; item.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.set(0xe4ecff); o.material.emissive = new THREE.Color(0x4f9dff); o.material.emissiveIntensity = 0.3; } }); g.add(item);
+        item = spawn('obelisk', 3.3); item.position.y = 0.5; item.traverse(o => { if (o.isMesh) { o.material = dclone(o.material); o.material.color.set(0xe4ecff); o.material.emissive = new THREE.Color(0x4f9dff); o.material.emissiveIntensity = 0.3; } }); g.add(item);
       } else {
         const base = new THREE.Mesh(baseGeo, metal); base.position.y = 0.45; base.castShadow = true; base.receiveShadow = true; g.add(base);
         const ring = new THREE.Mesh(ringGeo, ringMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.92; g.add(ring);
@@ -170,7 +177,7 @@ export class Game {
         const name = it.kind === 'tool' ? TOOLS[it.id].model : it.kind === 'boost' ? BOOSTS[it.id].model : it.kind === 'gad' ? GADGETS[it.id].model : it.id === 'forge' ? FORGE.model : UPGRADES[it.id].model;
         const mh = it.kind === 'tool' ? [0, 0, 1.25, 1.6, 0.55][it.id] : it.kind === 'up' ? { sac: 0.75, aimant: 0.8, bottes: 1.1, dash: 0.75, forge: 0.9 }[it.id] : fit(name, { afflux: 0.75, ardeur: 0.8, drone: 1.0, onde: 1.05, grappin: 1.0, relais: 0.95 }[it.id]);
         item = spawn(name, mh); holder = new THREE.Group(); item.position.y = -mh / 2; if (it.kind === 'tool' && it.id < 4) holder.rotation.z = 0.35; holder.add(item); holder.position.y = 2.0; g.add(holder);
-        item.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); if (it.id === 'aimant') { o.material.vertexColors = false; o.material.color.set(0xffd98a); o.material.emissive = new THREE.Color(0xff9a1f); o.material.emissiveIntensity = 0.6; } } });
+        item.traverse(o => { if (o.isMesh) { o.material = dclone(o.material); if (it.id === 'aimant') { o.material.vertexColors = false; o.material.color.set(0xffd98a); o.material.emissive = new THREE.Color(0xff9a1f); o.material.emissiveIntensity = 0.6; } } });
       }
       scene.add(g); const cyl = { x, z, r: stele ? 1.4 : 1.0, y0: 0, y1: stele ? 3.7 : 1.6 }; this.hubCyls.push(cyl);
       this.pedestals.push({ ...it, g, holder, item, ringMat, halo, pos: V(x, 0, z), label: this.ui.makeLabel(), col, cyl, lh: stele ? 4.4 : 3.25 });
@@ -179,7 +186,7 @@ export class Game {
   // Drone récolteur, éclair du drone, corde du grappin.
   buildGadgets() {
     const m = models.miner_ship, d = spawn('miner_ship', 0.85 * m.size.y / Math.max(m.size.x, m.size.y, m.size.z));
-    d.traverse(o => { if (o.isMesh) { o.castShadow = false; o.material = o.material.clone(); o.material.emissive = new THREE.Color(0x4fdcff); o.material.emissiveIntensity = 0.3; } }); d.visible = false; this.scene.add(d);
+    d.traverse(o => { if (o.isMesh) { o.castShadow = false; o.material = dclone(o.material); o.material.emissive = new THREE.Color(0x4fdcff); o.material.emissiveIntensity = 0.3; } }); d.visible = false; this.scene.add(d);
     this.drone = { g: d, pos: V(), zapT: 0 }; this.zapTo = V(); this.ropeTo = V();
     const geo = new THREE.CylinderGeometry(0.035, 0.035, 1, 6, 1, true), line = col => { const l = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); l.visible = false; l.frustumCulled = false; this.scene.add(l); return l; };
     this.zapLine = line(new THREE.Color(1.2, 2.6, 3.2)); this.rope = line(new THREE.Color(3, 2.2, 0.8));
@@ -221,22 +228,63 @@ export class Game {
     else if (!S.phare) txt = `Rallumez le Phare au sommet — ${fmt(this.phareCost())} ${FLUX}`;
     else txt = 'Phare rallumé. Le Passage, à son pied, mène à l\u2019archipel suivant.';
     if (this.race()) txt = 'Course : le premier au Phare, tout en haut, l\u2019emporte';
-    else { const d = this.defiState(); if (d && !d.done) txt += `\nDéfi : ${DEFIS[d.k].txt(DEFIS[d.k].n)} (${d.n}/${DEFIS[d.k].n}) · ${fmt(this.defiPrize(d.k))} ${FLUX}`; }
+    else { const d = this.defiState(), tr = this.trial; if (tr) txt = `Épreuve du sablier : rejoignez ${tr.name} — ${Math.ceil(tr.t)} s`; else if (d && !d.done) txt += `\nMission : ${DEFIS[d.k].txt(this.defiNeed(d.k))}${this.defiNeed(d.k) > 1 ? ` (${d.n}/${this.defiNeed(d.k)})` : ''} · ${fmt(this.defiPrize(d.k))} ${FLUX}`; }
     this.ui.objective(txt);
   }
-  // Défi de l'archipel : un objectif annexe, payé une fois. En coopération, l'hôte tient le compte.
+  // Mission de l'archipel : un but qui change d'un archipel au suivant, payé une fois. En coopération, l'hôte tient le compte.
   defiState() {
     const S = this.S, w = S.world || 1, k = this.world.spec.defi; if (this.race() || !k) return null;
     if (!S.defi || S.defi.w !== w || S.defi.k !== k) S.defi = { w, k, n: k === 'gardiens' ? ['C', 'F', 'I'].filter(id => S.boss[id]).length : 0, done: false };
     return S.defi;
   }
+  // Nombre à atteindre : celui de la mission, ramené au nombre de lieux que l'archipel a pu loger.
+  defiNeed(k) { const D = DEFIS[k]; return D.ids && this.mPlaced ? Math.min(D.n, this.mPlaced) : D.n; }
   defiPrize(k) { return Math.max(50, Math.round(this.phareCost() * DEFIS[k].part / 50) * 50); }
   defi(kind, id) {
     const d = this.defiState(); if (!d || d.done || d.k !== kind || (kind === 'gardiens' && id === 'S')) return;
-    if (this.guest()) { this.coop.send({ t: 'defi', k: kind }); return; }
+    const D = DEFIS[kind]; if (D.ids && (D.ids.indexOf(id) < 0 || (d.ids && d.ids[id]))) return;
+    if (this.guest()) { this.coop.send({ t: 'defi', k: kind, id }); return; }
+    if (D.ids) (d.ids || (d.ids = {}))[id] = 1;
     d.n++;
-    if (d.n >= DEFIS[kind].n) { d.done = true; const prize = this.defiPrize(kind); this.S.flux += prize; this.ui.toast(`Défi réussi : +${fmt(prize)} ${FLUX}`, 'gold'); this.audio.chord([0, 4, 7, 12], { vol: 0.14, dur: 1.6 }); this.ui.bump('flux'); this.refreshShop(); this.syncHud(); }
-    else { this.ui.toast(`Défi : ${d.n} sur ${DEFIS[kind].n}`, 'cyan'); this.refreshObjective(); }
+    const need = this.defiNeed(kind);
+    if (d.n >= need) { d.done = true; const prize = this.defiPrize(kind); this.S.flux += prize; this.ui.toast(`Mission réussie : +${fmt(prize)} ${FLUX}`, 'gold'); this.audio.chord([0, 4, 7, 12], { vol: 0.14, dur: 1.6 }); this.ui.bump('flux'); this.say('m_done'); this.refreshShop(); this.syncHud(); }
+    else { this.ui.toast(`Mission : ${d.n} sur ${need}`, 'cyan'); this.refreshObjective(); }
+    this.missionSync(); this.save.write();
+  }
+  // Lieux de la mission et tente du camp, posés à chaque chargement d'archipel.
+  buildMission() {
+    const W = this.world, scene = this.scene; this.trial = null; this.mPlaced = 0; if (this.race()) return;
+    const own = o => { o.traverse(x => { x.userData.own = true; }); return o; }, site = id => W.sites && W.sites[id] && W.sites[id][0];
+    const camp = W.anchors.camp; this.addSpot({ kind: 'tente', pos: V(camp.x - 2.2, 0, camp.z + 1.2), range: 4.4, name: 'Tente des Veilleurs', label: 'Entrer sous la tente : une énigme contre un temps d\u2019invincibilité' });
+    const d = this.defiState(), D = d && DEFIS[d.k]; if (!D) return;
+    if (d.k === 'sceaux') for (const id of D.ids) {
+      const v = site(id); if (!v) continue; const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: 0x27303f, emissive: 0x7fe9ff, emissiveIntensity: 0.3, roughness: 0.5, flatShading: true });
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.65, 0.1, 20), mat); disc.position.y = 0.05; disc.receiveShadow = true; const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.08, 6, 28), mat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.16;
+      const halo = lightColumn(0.9, 22, 0x7fe9ff, 0.3); halo.position.y = 0.2; g.add(own(disc), own(ring), own(halo)); g.position.copy(v); scene.add(g);
+      this.addSpot({ kind: 'sceau', mid: id, pos: v.clone(), range: 3.2, name: 'Sceau des Veilleurs', label: 'Réveiller le sceau des Veilleurs', g, mat, halo, open: sp => { sp.lock = 2; this.audio.chord([0, 7, 12], { vol: 0.14, dur: 1.4, base: 60 }); this.rings.spawn(tmpA.copy(sp.pos).setY(sp.pos.y + 0.15), { color: 0x7fe9ff, r1: 7, dur: 0.7 }); this.particles.emit(tmpA.copy(sp.pos).setY(sp.pos.y + 0.6), { n: 50, color: 0x7fe9ff, speed: 4, up: 6, life: 1, size: 0.22, gravity: 2 }); this.defi('sceaux', sp.mid); } });
+    }
+    if (d.k === 'bornes') for (const id of D.ids) {
+      const v = site(id); if (!v) continue; const g = new THREE.Group(), ob = spawn('obelisk', 2.6), halo = lightColumn(0.8, 9, 0xffd98a, 0.55); halo.position.y = 0.2; g.add(ob, own(halo)); g.position.copy(v); scene.add(g); const cyl = { x: v.x, z: v.z, r: 0.7, y0: v.y, y1: v.y + 2.6 }; W.cyls.push(cyl);
+      this.addSpot({ kind: 'borne', cyl, mid: id, pos: v.clone(), range: 3.6, name: 'Borne des Veilleurs', label: 'Répondre à la borne des Veilleurs', g, halo, open: sp => this.openRiddle({ title: 'Borne des Veilleurs', hint: 'Une bonne réponse valide la borne.', make: () => enigme(Math.min(4, this.worldN())), win: () => { sp.lock = 2; this.defi('bornes', sp.mid); return 'Juste. La borne est validée.'; } }) });
+    }
+    if (d.k === 'coeurs') for (const c of this.crystals) {
+      if (!c.mission) continue; const g = new THREE.Group(), halo = own(lightColumn(0.7, 26, 0xff9ad5, 0.6)); g.add(halo); g.position.set(c.g.position.x, c.g.position.y + c.h * 0.9, c.g.position.z); scene.add(g);
+      this.addSpot({ kind: 'repere', pos: c.center.clone(), range: 0, g, c });
+    }
+    if (d.k === 'eclair') {
+      const v = site('H'), to = W.byId(D.to); if (!v || !to) return; const g = new THREE.Group(), ob = spawn('column_broken', 2.2), halo = lightColumn(0.8, 9, 0xffd98a, 0.55); halo.position.y = 0.2; g.add(ob, own(halo)); g.position.copy(v); scene.add(g); const cyl = { x: v.x, z: v.z, r: 0.7, y0: v.y, y1: v.y + 2.2 }; W.cyls.push(cyl);
+      // Temps accordé : la longueur du chemin jusqu'à l'île visée, à une allure de marche, plus une marge.
+      let len = 0, at = 'H'; for (const hop of ['A', 'D', 'E']) { const a = W.byId(at), b = W.byId(hop); if (a && b) len += Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z); at = hop; if (hop === D.to) break; }
+      const T = Math.round((len / 3 + 15) / 5) * 5;
+      this.addSpot({ kind: 'sablier', cyl, mid: 'H', pos: v.clone(), range: 3.6, name: 'Sablier des Veilleurs', label: `Retourner le sablier : rejoindre ${to.name} en ${T} secondes`, g, halo, open: sp => { sp.lock = 3; this.trial = { t: T, to: D.to, name: to.name, sec: T }; this.audio.bell(this.audio.note(7, 62), { vol: 0.2, dur: 0.8 }); this.ui.toast(`Sablier retourné : ${T} secondes pour rejoindre ${to.name}`, 'gold', 'sablier'); this.refreshObjective(); } });
+    }
+    this.mPlaced = this.spots.filter(sp => sp.mid && sp.kind !== 'sablier').length;
+    this.missionSync();
+    const lk = 'm_' + d.k; if (!d.done && LINES[lk]) this.say(lk);
+  }
+  // Lieux déjà faits : éteints pour le geste, allumés pour l'œil.
+  missionSync() {
+    const d = this.S.defi; for (const sp of this.spots) { if (sp.kind === 'repere') { sp.g.visible = sp.c.alive && !(d && d.done); continue; } if (!sp.mid) continue; const done = !!(d && (d.done || (d.ids && d.ids[sp.mid]))) && sp.kind !== 'sablier' || (sp.kind === 'sablier' && !!(d && d.done)); sp.done = done; if (sp.halo) sp.halo.visible = sp.kind === 'sceau' ? done : !done; if (sp.mat) sp.mat.emissiveIntensity = done ? 1.8 : 0.3; }
   }
   buy(p) {
     const S = this.S, st = p.st;
@@ -269,23 +317,38 @@ export class Game {
     this.grant(p, st); this.buyFx(p); this.refreshShop(); this.save.write(); this.syncHud(); return { name: st.name };
   }
 
-  // ---------- Stèle des Veilleurs : une énigme, un bouclier ----------
+  // ---------- Énigmes : la Stèle (bouclier), la tente (invincibilité), les bornes (mission), les stèles de duel (points de vie) ----------
+  // cx : { title, hint, make() fabrique une énigme, win() applique le gain et renvoie le texte, lose() en cas d'erreur, once : une seule tentative, cls }
+  openRiddle(cx) { this.riddleCtx = cx; this.riddle = cx.make(); this.riddleLock = false; this.steleT = 0; this.audio.play('confirm', { vol: 0.6, rate: 0.8 }); this.ui.stele(this.riddle, cx); }
   openStele() {
     if (this.shieldN() >= this.shieldMax()) { this.ui.toast('Bouclier complet', 'cyan', 'plein'); return; }
-    this.riddle = enigme(this.worldN()); this.riddleLock = false; this.steleT = 0; this.audio.play('confirm', { vol: 0.6, rate: 0.8 }); this.ui.stele(this.riddle); this.say('stele');
+    this.openRiddle({ title: 'Stèle des Veilleurs', hint: 'Une bonne réponse charge le bouclier.', make: () => enigme(this.worldN()), win: () => { const S = this.S, max = this.shieldMax(); S.shield = { w: S.world || 1, n: max }; this.say('shield'); this.refreshShop(); this.save.write(); return `Juste. Le bouclier encaissera ${max} coups.`; } }); this.say('stele');
   }
   answer(i) {
-    const r = this.riddle; if (!r || this.riddleLock || this.ui.modal !== 'stele' || !(i >= 0 && i < 4)) return; this.riddleLock = true;
+    const r = this.riddle, cx = this.riddleCtx; if (!r || !cx || this.riddleLock || this.ui.modal !== 'stele' || !(i >= 0 && i < 4)) return; this.riddleLock = true;
     if (i === r.ok) {
-      const S = this.S, max = this.shieldMax(); S.shield = { w: S.world || 1, n: max }; this.ui.steleResult(i, r.ok, `Juste. Le bouclier encaissera ${max} coups.`, true); this.steleT = 1.6; this.steleNext = 'close';
-      this.audio.play('level_up', { vol: 0.6 }); this.audio.chord([0, 4, 7, 12], { vol: 0.14, dur: 1.6, base: 62 }); this.ui.flash('#bfe8ff', 0.25); this.say('shield'); this.refreshShop(); this.save.write(); this.syncHud();
-    } else { this.ui.steleResult(i, r.ok, r.why, false); this.steleT = 9; this.steleNext = 'new'; this.audio.play('ui', { vol: 0.8, rate: 0.5, jitter: 0 }); this.audio.thump(0.3, 70, 0.15); }
+      const text = cx.win(); this.act(8); this.ui.steleResult(i, r.ok, text, true); this.steleT = 1.6; this.steleNext = 'close';
+      this.audio.play('level_up', { vol: 0.6 }); this.audio.chord([0, 4, 7, 12], { vol: 0.14, dur: 1.6, base: 62 }); this.ui.flash('#bfe8ff', 0.25); this.syncHud();
+    } else { const once = !!cx.once; if (cx.lose) cx.lose(); this.ui.steleResult(i, r.ok, r.why, false, once); this.steleT = once ? 7 : 9; this.steleNext = once ? 'close' : 'new'; this.audio.play('ui', { vol: 0.8, rate: 0.5, jitter: 0 }); this.audio.thump(0.3, 70, 0.15); this.syncHud(); }
   }
-  // Après une erreur : une autre énigme (bouton « Autre énigme », ou d'elle-même au bout de quelques secondes).
+  // Après une erreur : une autre énigme (bouton « Autre énigme », ou d'elle-même au bout de quelques secondes), ou la fermeture.
   steleStep() {
     if (this.ui.modal !== 'stele') return; if (this.steleNext === 'close') { this.ui.closeModal(); this.riddle = null; return; }
-    this.riddle = enigme(this.worldN()); this.riddleLock = false; this.steleT = 0; this.ui.stele(this.riddle);
+    this.riddle = this.riddleCtx.make(); this.riddleLock = false; this.steleT = 0; this.ui.stele(this.riddle, this.riddleCtx);
   }
+  // La tente du camp : on y entre pour une énigme en deux étapes. Une bonne réponse rend invincible un moment ; une erreur ferme la tente quelque temps.
+  openTent(sp) {
+    this.ui.fade(true); this.audio.whoosh({ dur: 0.4, f0: 900, f1: 300, vol: 0.12 }); this.tentT = 0.32; this.tentSp = sp;
+  }
+  enterTent() {
+    const sp = this.tentSp; this.ui.fade(false);
+    this.openRiddle({ title: 'Sous la tente des Veilleurs', cls: 'tente', once: true, hint: `Une seule réponse. Juste : ${TENT.dur} secondes d’invincibilité.`, make: () => enigmeTente(),
+      win: () => { this.invT = TENT.dur; sp.lock = TENT.cd; this.fxT = 0; this.say('tente'); return `Juste. Rien ne peut vous atteindre pendant ${TENT.dur} secondes.`; }, lose: () => { sp.lock = TENT.miss; } });
+  }
+  // Points d'énigme posés dans le monde (tente, bornes de mission, stèles de duel) : même geste que pour un étal.
+  addSpot(sp) { sp.lock = sp.lock || 0; this.spots.push(sp); return sp; }
+  clearSpots(kind) { const cyls = this.world.cyls; for (const sp of this.spots) { if (kind && sp.kind !== kind) continue; if (sp.cyl) { const i = cyls.indexOf(sp.cyl); if (i >= 0) cyls.splice(i, 1); } if (sp.g) { this.scene.remove(sp.g); sp.g.traverse(o => { if (o.isMesh && o.userData.own) { o.geometry.dispose(); o.material.dispose(); } }); } } this.spots = kind ? this.spots.filter(sp => sp.kind !== kind) : []; }
+  openSpot(sp) { if (sp.lock > 0 || sp.done) return; if (sp.kind === 'tente') this.openTent(sp); else if (sp.open) sp.open(sp); }
 
   // ---------- Rampes de lancement (paliers de la Balise) ----------
   buildPads() {
@@ -304,8 +367,8 @@ export class Game {
   // ---------- Phare (sommet) ----------
   buildPhare() {
     const { scene } = this, g = new THREE.Group();
-    const ob = spawn('obelisk', 13); ob.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.set(0xf2e4d6); } }); g.add(ob);
-    const baseM = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4, 0.6, 10), new THREE.MeshStandardMaterial({ color: 0xe6d3c4, roughness: 0.9, flatShading: true })); baseM.position.y = 0.3; baseM.receiveShadow = true; baseM.castShadow = true; g.add(baseM);
+    const ob = spawn('obelisk', 13); ob.traverse(o => { if (o.isMesh) { o.material = dclone(o.material); o.material.color.set(0xf2e4d6); } }); g.add(ob);
+    const baseM = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4, 0.6, 10), applyDetail(new THREE.MeshStandardMaterial({ color: 0xe6d3c4, roughness: 0.9, flatShading: true }), 'roche')); baseM.position.y = 0.3; baseM.receiveShadow = true; baseM.castShadow = true; g.add(baseM);
     const coreMat = new THREE.MeshStandardMaterial({ color: 0x2a2433, emissive: 0xfff1c9, emissiveIntensity: 0.05, roughness: 0.2, flatShading: true });
     const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.5, 0), coreMat); core.position.y = 15.4; g.add(core);
     const beam = lightColumn(2.4, 600, 0xfff1c9, 2.2); beam.position.y = 15.5; beam.visible = false; g.add(beam);
@@ -318,7 +381,7 @@ export class Game {
     const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: 0x1a1426, emissive: 0xfff1c9, emissiveIntensity: 2.4 });
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.12, 8, 40), mat); ring.position.y = 2.1; g.add(ring);
     const veil = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.3, 0.9), transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); veil.position.y = 2.1; g.add(veil);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 0.3, 10), new THREE.MeshStandardMaterial({ color: 0xe6d3c4, roughness: 0.9, flatShading: true })); base.position.y = 0.15; base.receiveShadow = true; g.add(base);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 0.3, 10), applyDetail(new THREE.MeshStandardMaterial({ color: 0xe6d3c4, roughness: 0.9, flatShading: true }), 'roche')); base.position.y = 0.15; base.receiveShadow = true; g.add(base);
     g.visible = false; this.scene.add(g); this.gate = { g, ring, veil, pos: V(), label: this.ui.makeLabel() };
     this.ui.setLabel(this.gate.label, { name: 'Le Passage', desc: 'Vers l\u2019archipel suivant.', owned: true, plain: true }, 0);
   }
@@ -346,14 +409,37 @@ export class Game {
     this.target = best; this.targetT = bt; return best;
   }
   canHarvest(c) { return this.S.tool >= c.def.tier; }
+  // Geste du joueur, annoncé aux autres en multijoueur : 1 coup d'outil, 2 ruée, 3 onde de choc, 4 grappin, 5 coup reçu, 6 coup paré, 7 hors jeu, 8 énigme résolue.
+  act(k) { this.actK = k; this.actN = (this.actN + 1) % 100000; }
+  // Dégâts sur une cible. En histoire commune, sentinelles et Gardiens sont les mêmes pour tous : l'hôte tient leur vie, un invité lui
+  // annonce ses coups (file netQ, vidée dix fois par seconde) et chacun reçoit les éclats de ses propres coups.
+  dmg(c, d) { c.hp -= d; if (this.coop && (c.foe || c.boss)) { c.mine = (c.mine || 0) + d; if (this.coop.guest) this.netQ.set(c, (this.netQ.get(c) || 0) + d); } }
+  // Éclats dus à ce stade : ils tombent au fil des coups, le reste à la rupture.
+  due(c) {
+    if (this.coop && (c.foe || c.boss)) { const m = Math.min(1, (c.mine || 0) / c.def.hp); return c.hp <= 0 ? Math.max(c.given, Math.ceil(m * c.def.shards - 1e-6)) : Math.floor(m * (c.def.shards - 1)); }
+    const frac = 1 - Math.max(c.hp, 0) / c.def.hp; return c.hp <= 0 ? c.def.shards : Math.floor(frac * (c.def.shards - 1));
+  }
+  // Rupture décidée ailleurs (histoire commune) : la cible tombe ici aussi, sans butin ni secousse.
+  netBreak(c) {
+    c.alive = false; if (c.cyl) c.cyl.off = true; c.given = 0; c.mine = 0; c.hp = 0; c.killT = performance.now(); const near = c.center.distanceTo(this.player.pos) < 45;
+    if (near) { this.particles.emit(c.center, { n: 40, color: c.def.color, speed: 8, up: 3, life: 0.8, size: 0.24, gravity: 12 }); this.audio.play('p_break', { vol: 0.4, rate: 1.1, rev: 0.4 }); }
+    if (this.target === c) this.ui.target(null); if (c.onBreak) c.onBreak();
+  }
+  // Duel : un coup d'outil sur un autre joueur. Sa vie est tenue chez lui ; ici, seulement le retour du coup.
+  pvpHit(c, heavy) {
+    const eye = this.player.eye(tmpA), dir = this.camera.getWorldDirection(tmpB), pt = tmpC.copy(eye).addScaledVector(dir, Math.max(0.6, this.targetT || 2)).clone(), back = dir.clone().multiplyScalar(-1);
+    c.flash = 1; this.audio.play('impact', { vol: 0.6, rate: 1.15 }); this.particles.emit(pt, { n: 16, color: c.def.color, speed: 6, dir: back, spread: 0.75, up: 2, life: 0.5, size: 0.2, gravity: 12 });
+    this.trauma = Math.min(1, this.trauma + 0.2); this.vm.hitstop = 0.045; this.vm.kick = 1; this.ui.hitmarker('hit'); if (this.onPvp) this.onPvp(c.pvp);
+  }
 
   hit(c, dmg, heavy) {
+    if (c.pvp) { this.pvpHit(c, heavy); return; }
     const S = this.S, eye = this.player.eye(tmpA), dir = this.camera.getWorldDirection(tmpB), pt = tmpC.copy(eye).addScaledVector(dir, Math.max(0.6, this.targetT || 2)).clone(); const back = dir.clone().multiplyScalar(-1);
     if (!this.canHarvest(c)) { // outil trop faible : retour net, sans dégâts
       this.audio.play('ui', { vol: 0.9, rate: 0.45, jitter: 0.02 }); this.audio.thump(0.3, 140, 0.08); this.particles.emit(pt, { n: 8, color: 0x9aa3b5, speed: 4, dir: back, spread: 0.7, life: 0.3, size: 0.12, boost: 0.8 });
       this.trauma = Math.min(1, this.trauma + 0.12); this.vm.kick = 1; c.shake = 0.6; this.ui.hitmarker('deny'); this.ui.toast(`Trop dense : il faut ${TOOLS[c.def.tier].name}`, 'warn', 'dense'); this.say('tooHard'); return;
     }
-    c.hp -= dmg; c.hits++; c.shake = 1; c.flash = 1; this.combo = this.comboT > 0 ? this.combo + 1 : 0; this.comboT = 1.6; this.intensity = Math.min(1, this.intensity + 0.12);
+    this.dmg(c, dmg); c.hits++; c.shake = 1; c.flash = 1; this.combo = this.comboT > 0 ? this.combo + 1 : 0; this.comboT = 1.6; this.intensity = Math.min(1, this.intensity + 0.12);
     const step = Math.min(this.combo, 13), col = c.def.color;
     this.audio.play(c.hits % 2 ? 'hit' : 'impact', { vol: heavy ? 0.75 : 0.55, rate: 0.9 + step * 0.03, rev: 0.3 }); this.audio.bell(this.audio.note(step, 62), { vol: 0.13, dur: 0.7, bright: 1.2 });
     this.particles.emit(pt, { n: heavy ? 26 : 14, color: col, speed: heavy ? 9 : 6, dir: back, spread: 0.75, up: 2, life: 0.55, size: 0.2, gravity: 14 });
@@ -362,13 +448,13 @@ export class Game {
     this.flashLight.position.copy(pt); this.flashLight.color.set(col); this.flashLight.intensity = 6; this.ui.hitmarker('hit');
     if (!S.seen.firstHit) this.say('firstHit');
     // Les éclats tombent au fil des coups, le reste à la rupture.
-    const frac = 1 - Math.max(c.hp, 0) / c.def.hp, due = c.hp <= 0 ? c.def.shards : Math.floor(frac * (c.def.shards - 1));
+    const due = this.due(c);
     while (c.given < due) { this.spawnShard(c, pt, back); c.given++; }
     if (c.hp <= 0) this.shatter(c, pt);
     this.ui.target({ name: c.def.name, hp: Math.max(c.hp, 0) / c.def.hp });
   }
   shatter(c, pt) {
-    c.alive = false; c.cyl.off = true; c.respawn = c.def.respawn / (this.boostOn('ardeur') ? 3 : 1); c.given = 0; if (!c.boss && !c.foe) { this.S.stats.crystals++; if (c.type === 'coeur') this.defi('coeurs'); }
+    c.alive = false; c.cyl.off = true; c.respawn = c.def.respawn / (this.boostOn('ardeur') ? 3 : 1); c.given = 0; c.mine = 0; c.killT = performance.now(); if (!c.boss && !c.foe) { this.S.stats.crystals++; if (c.type === 'coeur') this.defi('coeurs'); if (this.onCrystal) this.onCrystal(c); }
     const p = c.center; this.particles.emit(p, { n: 70, color: c.def.color, speed: 9, up: 4, life: 0.9, size: 0.26, gravity: 12 }); this.particles.emit(p, { n: 24, color: 0xffffff, speed: 14, life: 0.35, size: 0.16, gravity: 2, boost: 3 });
     this.rings.spawn(tmpA.copy(c.g.position).setY(c.g.position.y + 0.08), { color: c.def.color, r1: 4.5 + c.h, dur: 0.55 });
     this.audio.play('p_break', { vol: 0.8, rate: 1.1 - c.h * 0.06, rev: 0.4 }); this.audio.play('kill', { vol: 0.5, rate: 0.8 }); this.audio.chord([0, 4, 7].map(s => s + Math.min(this.combo, 6)), { vol: 0.1, dur: 1.2, stagger: 0.04, base: 62 });
@@ -379,7 +465,7 @@ export class Game {
   resonate(c) {
     this.chaining = true; let n = 0;
     for (const o of this.crystals) {
-      if (o === c || o.boss || o.foe || !o.alive || o.grow < 0.6 || !this.canHarvest(o) || o.center.distanceTo(c.center) > PERKS.reson.r) continue;
+      if (o === c || o.boss || o.foe || o.pvp || !o.alive || o.grow < 0.6 || !this.canHarvest(o) || o.center.distanceTo(c.center) > PERKS.reson.r) continue;
       o.hp -= o.def.hp * PERKS.reson.part; o.shake = 1; o.flash = 1; n++; const back = tmpB.copy(c.center).sub(o.center).normalize().clone();
       const frac = 1 - Math.max(o.hp, 0) / o.def.hp, due = o.hp <= 0 ? o.def.shards : Math.floor(frac * (o.def.shards - 1)); while (o.given < due) { this.spawnShard(o, o.center, back); o.given++; }
       this.particles.emit(o.center, { n: 12, color: o.def.color, speed: 5, up: 2, life: 0.5, size: 0.18, gravity: 10 }); if (o.hp <= 0) this.shatter(o, o.center);
@@ -389,22 +475,27 @@ export class Game {
   }
   // Dégâts sans geste du joueur (drone, onde de choc) : mêmes règles qu'un coup d'outil, retours plus discrets.
   strike(c, dmg, from) {
-    if (!c.alive || c.grow < 0.6 || !this.canHarvest(c)) return false;
-    c.hp -= dmg; c.hits++; c.shake = 1; c.flash = 1; const back = tmpB.copy(from).sub(c.center).normalize().clone();
-    const frac = 1 - Math.max(c.hp, 0) / c.def.hp, due = c.hp <= 0 ? c.def.shards : Math.floor(frac * (c.def.shards - 1)); while (c.given < due) { this.spawnShard(c, c.center, back); c.given++; }
+    if (c.pvp || !c.alive || c.grow < 0.6 || !this.canHarvest(c)) return false;
+    this.dmg(c, dmg); c.hits++; c.shake = 1; c.flash = 1; const back = tmpB.copy(from).sub(c.center).normalize().clone();
+    const due = this.due(c); while (c.given < due) { this.spawnShard(c, c.center, back); c.given++; }
     this.particles.emit(c.center, { n: 10, color: c.def.color, speed: 5, up: 2, life: 0.45, size: 0.18, gravity: 10 }); if (c.hp <= 0) this.shatter(c, c.center);
     return true;
   }
   // Coup reçu d'un Gardien ou d'une sentinelle. Le bouclier l'encaisse s'il lui reste une charge ; sinon : recul, une part du sac
   // tombe au sol, courte invulnérabilité. Pas de points de vie, pas de mort.
-  hurt(dx, dz, force = 1) {
-    if (this.hurtT > 0 || this.rescue > 0) return false; const sh = this.shieldN();
+  // pvp : coup d'un autre joueur (duel) ; ni bouclier ni sac, la vie est comptée par le mode.
+  hurt(dx, dz, force = 1, pvp = false) {
+    if (this.hurtT > 0 || this.rescue > 0) return false;
+    if (this.invT > 0) { // invincible (tente) : le coup glisse
+      this.hurtT = 0.5; this.act(6); this.audio.bell(this.audio.note(12, 62), { vol: 0.1, dur: 0.4 }); this.rings.spawn(tmpA.copy(this.player.pos).setY(this.player.pos.y + 0.1), { color: 0xffe9a8, r1: 3.2, dur: 0.4 }); this.particles.emit(this.player.eye(tmpB), { n: 18, color: 0xffe9a8, speed: 5, life: 0.4, size: 0.18, gravity: 2 }); return false;
+    }
+    const sh = pvp ? 0 : this.shieldN();
     if (sh > 0) {
-      this.S.shield.n = sh - 1; this.hurtT = 1; this.trauma = Math.min(1, this.trauma + 0.35); this.ui.flash('#7fe9ff', 0.3); this.audio.play('impact', { vol: 0.7, rate: 1.5 }); this.audio.bell(this.audio.note(9, 62), { vol: 0.12, dur: 0.5 });
+      this.S.shield.n = sh - 1; this.hurtT = 1; this.act(6); this.trauma = Math.min(1, this.trauma + 0.35); this.ui.flash('#7fe9ff', 0.3); this.audio.play('impact', { vol: 0.7, rate: 1.5 }); this.audio.bell(this.audio.note(9, 62), { vol: 0.12, dur: 0.5 });
       this.rings.spawn(tmpA.copy(this.player.pos).setY(this.player.pos.y + 0.1), { color: 0x7fe9ff, r1: 3.2, dur: 0.4 }); this.particles.emit(this.player.eye(tmpB), { n: 26, color: 0x7fe9ff, speed: 5, life: 0.45, size: 0.18, gravity: 2 });
       if (sh === 1) { this.ui.toast('Bouclier épuisé : la Stèle en redonne un contre une énigme', 'warn'); this.refreshShop(); } this.syncHud(); return true;
     }
-    this.hurtT = 1.3; const pl = this.player, S = this.S, l = Math.hypot(dx, dz) || 1; if (!this.race()) this.ui.toast('La Stèle des Veilleurs, près de la Balise, donne un bouclier', 'cyan', 'stelehint');
+    this.hurtT = pvp ? 0.6 : 1.3; this.act(5); const pl = this.player, S = this.S, l = Math.hypot(dx, dz) || 1; if (!this.race()) this.ui.toast('La Stèle des Veilleurs, près de la Balise, donne un bouclier', 'cyan', 'stelehint');
     pl.knock(dx / l * 4.4 * force, 5.2, dz / l * 4.4 * force); this.trauma = 1; this.ui.flash('#ff5a7a', 0.35); this.audio.play('hurt', { vol: 0.8 }); this.audio.thump(0.6, 60, 0.3);
     const n0 = this.bagCount(); let drop = Math.min(n0, 2 + Math.floor(n0 * 0.15)); if (n0 > 0 && S.bonus) S.bonus = Math.round(S.bonus * (n0 - drop) / n0);
     for (let i = S.bag.length - 1; i >= 0 && drop > 0; i--) while (S.bag[i] > 0 && drop > 0) { S.bag[i]--; drop--; const s = this.freeShard(); if (!s) continue; const a = Math.random() * 6.283, sp = 3 + Math.random() * 3; Object.assign(s, { on: true, type: i, x: pl.pos.x, y: pl.pos.y + 1.1, z: pl.pos.z, vx: Math.cos(a) * sp, vy: 5 + Math.random() * 3, vz: Math.sin(a) * sp, age: 0, state: 0, spin: Math.random() * 6, rest: 0, mt: 0, hold: 1.6 }); }
@@ -499,9 +590,11 @@ export class Game {
 
   // ---------- Interaction (E) ----------
   findInteract() {
-    if (this.race()) return null; // en course : ni vente, ni achat, ni terminal
+    const race = this.race(); if (race && !this.spots.length) return null; // en course : ni vente, ni achat, ni terminal
     const p = this.player.pos, dir = this.camera.getWorldDirection(tmpB); let best = null, bd = 1e9;
     const consider = (pos, range, o) => { const dx = pos.x - p.x, dz = pos.z - p.z, d = Math.hypot(dx, dz); if (d > range || Math.abs(pos.y - p.y) > 3) return; const facing = d < 1.2 ? 1 : (dx * dir.x + dz * dir.z) / d; if (facing < 0.2) return; const score = d - facing * 1.5; if (score < bd) { bd = score; best = o; } };
+    for (const sp of this.spots) if (!sp.done && sp.kind !== 'repere') consider(sp.pos, sp.range || 3.4, { kind: 'spot', sp });
+    if (race) return best;
     if (this.bagCount() > 0 && !this.selling) consider(this.beaconPos, 6.5, { kind: 'sell' });
     for (const ped of this.pedestals) if (!ped.hidden) consider(ped.pos, ped.kind === 'stele' ? 4.2 : 3.6, { kind: 'buy', ped });
     for (const t of this.world.terminals) consider(t.pos, 2.8, { kind: 'term', t });
@@ -512,6 +605,7 @@ export class Game {
   }
   promptFor(it) {
     if (!it) return null; const k = '<kbd>E</kbd> ';
+    if (it.kind === 'spot') { const sp = it.sp; return sp.lock > 0 ? `${sp.name} — de nouveau dans ${Math.ceil(sp.lock)} s` : k + sp.label; }
     if (it.kind === 'sell') return k + `Vendre ${this.bagCount()} éclats — <b>${fmt(this.bagValue())} ${FLUX}</b>`;
     if (it.kind === 'relais') return k + `Relais de poche : vendre ${this.bagCount()} éclats — <b>${fmt(this.bagValue())} ${FLUX}</b>`;
     if (it.kind === 'buy' && it.ped.kind === 'stele') return it.ped.st.owned ? 'Stèle des Veilleurs — bouclier complet' : k + 'Répondre à l\u2019énigme de la Stèle';
@@ -521,7 +615,7 @@ export class Game {
     if (it.kind === 'gate') return k + 'Prendre le Passage vers l\u2019archipel suivant';
   }
   interact(it) {
-    if (!it) return; if (it.kind === 'sell') this.sell(); else if (it.kind === 'buy') this.buy(it.ped); else if (it.kind === 'relais') this.sell(true); else if (it.kind === 'phare') this.relight(); else if (it.kind === 'gate') { if (this.guest()) { this.coop.send({ t: 'gate' }); this.ui.toast('Passage demandé : le groupe part ensemble', 'cyan', 'gate'); } else if (this.onGate) this.onGate(); }
+    if (!it) return; if (it.kind === 'spot') { this.openSpot(it.sp); return; } if (it.kind === 'sell') this.sell(); else if (it.kind === 'buy') this.buy(it.ped); else if (it.kind === 'relais') this.sell(true); else if (it.kind === 'phare') this.relight(); else if (it.kind === 'gate') { if (this.guest()) { this.coop.send({ t: 'gate' }); this.ui.toast('Passage demandé : le groupe part ensemble', 'cyan', 'gate'); } else if (this.onGate) this.onGate(); }
     else if (it.kind === 'term') { const T = TERMINALS[it.t.idx]; this.audio.play('confirm', { vol: 0.6, rate: 0.8 }); this.ui.terminal(T.title, T.text); this.S.seen[it.t.id] = 1; }
   }
 
@@ -530,17 +624,17 @@ export class Game {
     const a = this.audio, v = clamp(impact / 28, 0.15, 1); a.play(impact > 14 ? 'land' : 'p_land', { vol: 0.35 + v * 0.5, rate: 1.1 - v * 0.3 }); if (impact > 13) { a.thump(0.3 + v * 0.5, 70, 0.25); this.trauma = Math.min(1, this.trauma + v * 0.6); this.particles.emit(this.player.pos, { n: Math.floor(10 + v * 40), color: 0xffe1c4, speed: 3 + v * 5, up: 1.5, life: 0.6, size: 0.22, gravity: 4, boost: 0.5 }); this.rings.spawn(tmpA.copy(this.player.pos).setY(this.player.pos.y + 0.06), { color: 0xffe1c4, r1: 2 + v * 4, dur: 0.45, boost: 0.5 }); }
     this.vm.dip = Math.min(1, v * 1.4);
     const isl = ref && ref.id ? ref : null;
-    if (isl) { const S = this.S, pp = this.player.pos, dx = isl.x - pp.x, dz = isl.z - pp.z, dl = Math.hypot(dx, dz) || 1, k = Math.min(2.5, dl); this.safe = { x: pp.x + dx / dl * k, y: isl.y + 0.2, z: pp.z + dz / dl * k, name: isl.name, id: isl.id }; if (this.onIsland) this.onIsland(isl); if (!S.seen['isl' + isl.id]) { S.seen['isl' + isl.id] = 1; if (isl.id !== 'H') { this.ui.toast('Découverte : ' + isl.name, 'cyan'); a.chord([0, 4, 9], { vol: 0.1, base: 62 + isl.ring * 2 }); } if (isl.secret) this.ui.toast('Secret trouvé', 'gold'); }
+    if (isl) { const S = this.S, pp = this.player.pos, dx = isl.x - pp.x, dz = isl.z - pp.z, dl = Math.hypot(dx, dz) || 1, k = Math.min(2.5, dl); this.safe = { x: pp.x + dx / dl * k, y: isl.y + 0.2, z: pp.z + dz / dl * k, name: isl.name, id: isl.id }; if (this.onIsland) this.onIsland(isl); if (this.trial && isl.id === this.trial.to) { this.trial = null; this.ui.toast('Épreuve du sablier réussie', 'gold'); this.defi('eclair'); this.refreshObjective(); } if (!S.seen['isl' + isl.id]) { S.seen['isl' + isl.id] = 1; if (isl.id !== 'H') { this.ui.toast('Découverte : ' + isl.name, 'cyan'); a.chord([0, 4, 9], { vol: 0.1, base: 62 + isl.ring * 2 }); } if (isl.secret) this.ui.toast('Secret trouvé', 'gold'); }
       if (isl.ring === 1) this.say('ring1'); if (isl.ring === 2) this.say('ring2'); if (isl.ring === 3) this.say('ring3'); if (isl.ring === 4) this.say('summit'); this.ring = isl.ring; }
   }
   onJump(n) { this.audio.play('p_jump', { vol: 0.5, rate: n === 2 ? 1.35 : 1 }); if (n === 2) { this.audio.whoosh({ dur: 0.2, f0: 500, f1: 2200, vol: 0.12 }); this.particles.emit(this.player.pos, { n: 22, color: 0x7fe9ff, speed: 3.5, up: -2, life: 0.5, size: 0.2, gravity: 2 }); this.rings.spawn(tmpA.copy(this.player.pos), { color: 0x7fe9ff, r1: 2.2, dur: 0.35 }); } }
-  onDash() { this.audio.play('dash', { vol: 0.7 }); this.audio.whoosh({ dur: 0.3, f0: 300, f1: 3200, vol: 0.2 }); this.fovKick = 9; this.particles.emit(this.player.eye(tmpA), { n: 30, color: 0xffc266, speed: 5, life: 0.4, size: 0.2, gravity: 0 }); }
+  onDash() { this.act(2); this.audio.play('dash', { vol: 0.7 }); this.audio.whoosh({ dur: 0.3, f0: 300, f1: 3200, vol: 0.2 }); this.fovKick = 9; this.particles.emit(this.player.eye(tmpA), { n: 30, color: 0xffc266, speed: 5, life: 0.4, size: 0.2, gravity: 0 }); }
   onStep(side) { this.audio.play('step', { vol: (this.player.sprinting ? 0.3 : 0.24) + Math.random() * 0.06, rate: (side > 0 ? 1.18 : 1.3) + Math.random() * 0.1, gap: 0.12 }); }
   onFall() {
-    if (this.rescue > 0) return; this.rescue = 1.0; this.S.stats.falls++; this.audio.play('p_fall', { vol: 0.6 }); this.audio.whoosh({ dur: 0.9, f0: 2500, f1: 200, vol: 0.2 }); this.ui.fade(true);
+    if (this.rescue > 0) return; this.rescue = 1.0; this.S.stats.falls++; if (this.onDrop) this.onDrop(); this.audio.play('p_fall', { vol: 0.6 }); this.audio.whoosh({ dur: 0.9, f0: 2500, f1: 200, vol: 0.2 }); this.ui.fade(true);
   }
 
-  syncHud() { const S = this.S; this.ui.hud({ flux: S.flux, bag: this.bagCount(), cap: this.bagCap(), alt: Math.max(0, this.player.pos.y), best: S.best, sold: S.sold, level: S.level, next: S.level < BEACON.length - 1 ? BEACON[S.level + 1].need : null, prev: BEACON[S.level].need, phare: S.phare, world: S.world || 1, wname: this.world.spec.name, race: this.race(), goal: this.world.byId('S').y, raceTxt: this.raceTxt, law: this.law().name, coop: this.coop ? this.coop.count() : 0, shield: this.race() ? null : { n: this.shieldN(), max: this.shieldMax() }, fx: Object.keys(BOOSTS).filter(k => this.boostOn(k)).map(k => BOOSTS[k].name + ' ' + mmss(S.boost[k])).join(' · ') }); }
+  syncHud() { const S = this.S; this.ui.hud({ flux: S.flux, bag: this.bagCount(), cap: this.bagCap(), alt: Math.max(0, this.player.pos.y), best: S.best, sold: S.sold, level: S.level, next: S.level < BEACON.length - 1 ? BEACON[S.level + 1].need : null, prev: BEACON[S.level].need, phare: S.phare, world: S.world || 1, wname: this.world.spec.name, race: this.race(), goal: this.world.byId('S').y, raceTxt: this.raceTxt, law: this.law().name, coop: this.coop ? this.coop.count() : 0, shield: this.race() ? null : { n: this.shieldN(), max: this.shieldMax() }, fx: (this.invT > 0 ? ['Invincible ' + mmss(this.invT)] : []).concat(Object.keys(BOOSTS).filter(k => this.boostOn(k)).map(k => BOOSTS[k].name + ' ' + mmss(S.boost[k]))).join(' · '), life: this.life }); }
 
   // ---------- Boucle ----------
   update(dt, t, input, playing) {
@@ -553,17 +647,24 @@ export class Game {
     if (playing) {
       // Boosts : le temps de jeu les use. L'affichage et l'étiquette de l'étal suivent, une fois par seconde.
       let on = false; for (const k in BOOSTS) if (S.boost[k] > 0) { S.boost[k] = Math.max(0, S.boost[k] - dt); on = true; if (!S.boost[k]) { this.ui.toast(BOOSTS[k].name + ' terminé', 'warn'); this.fxT = 0; } }
-      this.fxT -= dt; if (this.fxT <= 0 && (on || this.fxOn)) { this.fxT = 1; this.fxOn = on; for (const p of this.pedestals) if (p.kind === 'boost') { p.st = this.shopState(p); this.ui.setLabel(p.label, p.st, S.flux); } this.syncHud(); }
+      this.fxT -= dt; if (this.invT > 0) on = true; if (this.fxT <= 0 && (on || this.fxOn)) { this.fxT = 1; this.fxOn = on; for (const p of this.pedestals) if (p.kind === 'boost') { p.st = this.shopState(p); this.ui.setLabel(p.label, p.st, S.flux); } this.syncHud(); }
       this.relaisCd -= dt; this.ondeCd -= dt; this.grapCd -= dt;
       if (this.steleT > 0) { this.steleT -= dt; if (this.steleT <= 0) this.steleStep(); }
+      if (this.tentT > 0) { this.tentT -= dt; if (this.tentT <= 0) this.enterTent(); }
+      if (this.trial) { const tr = this.trial; tr.t -= dt; if (tr.t <= 0) { this.trial = null; this.ui.toast('Sablier vide : retournez-le pour réessayer', 'warn'); this.audio.thump(0.3, 70, 0.2); this.refreshObjective(); } else if (Math.ceil(tr.t) !== tr.sec) { tr.sec = Math.ceil(tr.t); this.refreshObjective(); } }
+      for (const sp of this.spots) if (sp.lock > 0) sp.lock = Math.max(0, sp.lock - dt);
+      // Invincibilité gagnée sous la tente : un halo doré aux pieds, le temps restant près du sac.
+      if (this.invT > 0) { this.invT = Math.max(0, this.invT - dt); on = true; if (Math.random() < dt * 14) this.particles.emit(tmpA.set(pl.pos.x + (Math.random() - 0.5) * 1.1, pl.pos.y + 0.15, pl.pos.z + (Math.random() - 0.5) * 1.1), { n: 1, color: 0xffe9a8, speed: 0.5, up: 2.2, life: 0.7, size: 0.16, gravity: -1 }); if (!this.invT) { this.ui.toast('Invincibilité terminée', 'warn'); this.fxT = 0; } }
+      if (input.consume('drone')) this.toggleDrone();
     }
+    this.touchUi = !!input.touchMode;
     if (playing) { S.play += dt; if (pl.pos.y > S.best) S.best = pl.pos.y; if (pl.gliding && Math.random() < dt * 30) this.particles.emit(tmpA.set(pl.pos.x + (Math.random() - 0.5) * 1.2, pl.pos.y + 0.2, pl.pos.z + (Math.random() - 0.5) * 1.2), { n: 1, color: 0xffd98a, speed: 0.4, up: 1.5, life: 0.5, size: 0.12, gravity: -1 }); }
     // Rappel par la Balise après une chute dans les nuages.
     if (this.rescue > 0) { this.rescue -= dt; if (this.rescue <= 0.5 && !this.rescued) { this.rescued = true; const sf = (S.perk.rappel || this.race()) && this.safe && this.safe.id !== 'H' ? this.safe : null; this.rescuedTo = sf; if (sf) pl.teleport(V(sf.x, sf.y, sf.z)); else pl.teleport((this.spawnAt || this.world.anchors.spawn).clone().setY(0.2), 0); this.pitchReset = true; } if (this.rescue <= 0) { this.rescue = 0; this.rescued = false; this.ui.fade(false); this.ui.toast(this.rescuedTo ? 'Rappel : ' + this.rescuedTo.name : 'La Balise vous a rappelé', 'cyan', 'fall'); if (!this.race()) this.say('fall'); a.chord([7, 4, 0], { vol: 0.09 }); } }
 
     // Cristaux : secousse, éclat, repousse.
     for (const c of this.crystals) {
-      if (c.boss || c.foe) continue;
+      if (c.boss || c.foe || c.pvp) continue;
       if (!c.alive) { c.grow = damp(c.grow, 0, 16, dt); c.respawn -= dt; if (c.respawn <= 0) { c.alive = true; c.hp = c.def.hp; c.hits = 0; c.cyl.off = false; if (c.center.distanceTo(pl.pos) < 30) { a.bell(a.note(4, 74), { vol: 0.05, dur: 0.8 }); this.particles.emit(c.center, { n: 20, color: c.def.color, speed: 2, up: 2, life: 0.9, size: 0.18, gravity: -1 }); } } }
       else c.grow = damp(c.grow, 1, 5, dt);
       c.shake = damp(c.shake, 0, 9, dt); c.flash = damp(c.flash, 0, 7, dt);
@@ -572,7 +673,7 @@ export class Game {
       c.g.rotation.z = c.shake * 0.07 * Math.sin(t * 73); c.mat.emissiveIntensity = (0.36 + 0.1 * Math.sin(t * 1.7 + c.center.x)) * this.glowK + c.flash * 1.4 + (c === this.target ? 0.22 : 0);
     }
 
-    this.hurtT -= dt; this.bosses.update(dt, t, playing); this.sentinels.update(dt, t, playing);
+    this.hurtT -= dt; this.party(playing); this.bosses.update(dt, t, playing); this.sentinels.update(dt, t, playing);
     const gt = this.gate; if (gt.g.visible) { gt.ring.rotation.z = t * 0.5; gt.veil.material.opacity = 0.26 + Math.sin(t * 2.3) * 0.08; }
     // Visée et récolte.
     const free = playing && !this.ui.modal, tgt = free ? this.aim() : (this.target = null);
@@ -619,30 +720,44 @@ export class Game {
   // Onde de choc (R) : frappe tout ce qui se tient autour du joueur, cristaux, sentinelles, éclats de Gardien.
   shock() {
     const S = this.S, lv = (S.gad.onde | 0) - 1; if (lv < 0 || !this.canOnde) return; if (this.ondeCd > 0) { this.ui.toast(`Onde de choc : encore ${Math.ceil(this.ondeCd)} s`, 'warn', 'ondecd'); return; }
-    const Gd = GADGETS.onde, R = Gd.r[lv], T = this.tool(), dmg = Gd.mul[lv] * (T.beam ? T.dps * 0.25 : T.dmg) * this.power(), pl = this.player, from = pl.eye(tmpA).clone(); this.ondeCd = Gd.cd[lv];
+    this.act(3); const Gd = GADGETS.onde, R = Gd.r[lv], T = this.tool(), dmg = Gd.mul[lv] * (T.beam ? T.dps * 0.25 : T.dmg) * this.power(), pl = this.player, from = pl.eye(tmpA).clone(); this.ondeCd = Gd.cd[lv];
     for (const c of this.crystals.slice()) if (c.alive && Math.abs(c.center.y - from.y) < 5 && Math.hypot(c.center.x - from.x, c.center.z - from.z) < R + c.rad) this.strike(c, dmg, from);
     const feet = tmpB.copy(pl.pos).setY(pl.pos.y + 0.12); this.rings.spawn(feet, { color: 0xc19bff, r0: 0.6, r1: R, dur: 0.45, boost: 2 }); this.rings.spawn(feet, { color: 0xffffff, r0: 0.3, r1: R * 0.6, dur: 0.3 });
     this.particles.emit(feet, { n: 70, color: 0xc19bff, speed: R * 1.6, up: 1.5, life: 0.5, size: 0.24, gravity: 3 }); this.audio.thump(0.7, 58, 0.4); this.audio.whoosh({ dur: 0.45, f0: 1800, f1: 200, vol: 0.25 }); this.audio.play('dash', { vol: 0.5, rate: 0.6 });
     this.trauma = Math.min(1, this.trauma + 0.55); this.fovKick = Math.max(this.fovKick, 5); this.ui.flash('#c19bff', 0.14);
   }
-  // Grappin (G) : l'ancre visée, à portée et près du centre de l'écran.
-  grabTarget() {
-    if (!this.canGrap) return null; const eye = this.player.eye(tmpA), dir = this.camera.getWorldDirection(tmpB), R = GADGETS.grappin.range[0]; let best = null, bd = 0.955;
-    for (const g of this.world.grabs) { const ox = g.pos.x - eye.x, oy = g.pos.y - eye.y, oz = g.pos.z - eye.z, d = Math.hypot(ox, oy, oz); if (d > R || d < 5) continue; const dot = (ox * dir.x + oy * dir.y + oz * dir.z) / d; if (dot > bd) { bd = dot; best = g; } }
+  // Grappin (G) : une île à la fois. Seules comptent les ancres des passages qui partent de l'île où le joueur se tient.
+  // wide : choix au déclenchement, sans viser juste (au doigt, l'ancre la plus proche du regard, où qu'elle soit) ; sinon l'ancre que montre le viseur.
+  grabTarget(wide) {
+    if (!this.canGrap) return null; const eye = this.player.eye(tmpA), dir = this.camera.getWorldDirection(tmpB), R = GADGETS.grappin.range[0], here = this.safe ? this.safe.id : 'H'; let best = null, bd = wide ? (this.touchUi ? -2 : 0.25) : 0.94;
+    for (const g of this.world.grabs) { if (g.a !== here) continue; const ox = g.pos.x - eye.x, oy = g.pos.y - eye.y, oz = g.pos.z - eye.z, d = Math.hypot(ox, oy, oz); if (d > Math.min(R, this.grabReach(g)) || d < 5) continue; const dot = (ox * dir.x + oy * dir.y + oz * dir.z) / d; if (dot > bd) { bd = dot; best = g; } }
     return best;
   }
+  // Portée d'une ancre : la distance qui la sépare du bord de l'île de départ, plus huit mètres. Il faut donc avoir traversé
+  // l'île jusqu'au bord qui regarde l'île suivante.
+  grabReach(g) {
+    if (g.reach === undefined) { const A = this.world.byId(g.a); if (!A) g.reach = GADGETS.grappin.range[0]; else { const dx = g.pos.x - A.x, dz = g.pos.z - A.z, flat = Math.hypot(dx, dz), edge = A.rad ? A.rad(Math.atan2(dz, dx)) : A.r; g.reach = clamp(Math.hypot(Math.max(0, flat - edge), g.pos.y - A.y) + 8, 16, GADGETS.grappin.range[0]); } }
+    return g.reach;
+  }
   grapple() {
-    if (!this.canGrap || this.grapCd > 0) return; const g = this.grab || this.grabTarget(), pl = this.player;
-    if (!g) { this.ui.toast(`Grappin : visez un anneau doré, à moins de ${GADGETS.grappin.range[0]} m`, 'warn', 'grapno'); this.audio.play('ui', { vol: 0.6, rate: 0.5, jitter: 0 }); return; }
+    if (!this.canGrap) return; const pl = this.player;
+    if (this.grapCd > 0) { this.ui.toast(`Grappin : encore ${Math.ceil(this.grapCd)} s`, 'warn', 'grapcd'); return; }
+    const g = this.grab || this.grabTarget(true);
+    if (!g) { const here = this.safe ? this.safe.id : 'H', some = this.world.grabs.some(x => x.a === here); this.ui.toast(some ? (this.touchUi ? 'Grappin : approchez-vous du bord, face à l\u2019île suivante' : 'Grappin : tournez-vous vers l\u2019anneau doré de l\u2019île suivante et approchez-vous du bord') : 'Grappin : aucune ancre ne part de cette île', 'warn', 'grapno'); this.audio.play('ui', { vol: 0.6, rate: 0.5, jitter: 0 }); return; }
     // Le grappin tire le joueur le long d'une courbe jusqu'au point de pose, juste derrière l'ancre. Le trajet est imposé :
     // rien ne l'arrête en route, ni une plateforme au-dessus de la tête, ni le bord de l'île visée.
     const d = tmpC.copy(g.land).sub(pl.pos).length(), T = clamp(d / 27, 0.7, 2.4);
-    this.zip = { a: pl.pos.clone(), b: g.land.clone(), T, t: 0, h: clamp(d * 0.1, 1.5, 5) }; pl.launch(tmpC.set(0, 0, 0)); this.grapCd = T + 1.2; this.ropeTo.copy(g.pos); this.ropeT = T;
+    this.act(4); this.zip = { a: pl.pos.clone(), b: g.land.clone(), T, t: 0, h: clamp(d * 0.1, 1.5, 5) }; pl.launch(tmpC.set(0, 0, 0)); this.grapCd = T + GADGETS.grappin.cd; this.ropeTo.copy(g.pos); this.ropeT = T;
     this.audio.play('shoot', { vol: 0.5, rate: 1.4 }); this.audio.whoosh({ dur: 0.7, f0: 300, f1: 3600, vol: 0.25 }); this.fovKick = 11; this.trauma = Math.min(1, this.trauma + 0.3);
     this.particles.emit(g.pos, { n: 30, color: 0xffd98a, speed: 4, life: 0.5, size: 0.2, gravity: 0 }); this.ui.toast('Grappin : ' + g.name, 'cyan', 'grap' + g.b);
   }
+  // Drone : coupé ou remis en route d'une touche (T) ou d'un bouton. Le choix est gardé dans la partie.
+  toggleDrone() {
+    const S = this.S; if (!(S.gad.drone > 0) || this.race()) return; S.droneOff = S.droneOff ? 0 : 1; this.gadKey = '';
+    this.audio.play('confirm', { vol: 0.5, rate: S.droneOff ? 0.7 : 1.2 }); this.ui.toast(S.droneOff ? 'Drone coupé : il ne ramasse plus et ne tire plus' : 'Drone en route', 'cyan', 'drone'); this.save.write();
+  }
   updateGadgets(dt, t, playing) {
-    const S = this.S, pl = this.player, dr = this.drone, has = playing && !this.race() && S.gad.drone > 0; dr.g.visible = has;
+    const S = this.S, pl = this.player, dr = this.drone, has = playing && !this.race() && S.gad.drone > 0 && !S.droneOff; dr.g.visible = has;
     const z = this.zip;
     if (z && this.rescue > 0) this.zip = null;
     else if (z) { // montée rapide d'abord, puis glissade jusqu'à la pose
@@ -656,7 +771,7 @@ export class Game {
       dr.g.position.copy(dr.pos); dr.g.rotation.y = pl.yaw + Math.PI; dr.zapT -= dt;
       if (dr.zapT <= 0 && !this.ui.modal) {
         dr.zapT = 1; const lv = S.gad.drone - 1, R = GADGETS.drone.range[lv]; let c = this.target && this.canHarvest(this.target) ? this.target : null;
-        if (!c) { let bd = R; for (const o of this.crystals) { if (o.boss || o.foe || !o.alive || o.grow < 0.6 || !this.canHarvest(o)) continue; const d = o.center.distanceTo(pl.pos); if (d < bd) { bd = d; c = o; } } }
+        if (!c) { let bd = R; for (const o of this.crystals) { if (o.boss || o.foe || o.pvp || !o.alive || o.grow < 0.6 || !this.canHarvest(o)) continue; const d = o.center.distanceTo(pl.pos); if (d < bd) { bd = d; c = o; } } }
         if (c) { const T = this.tool(), dmg = GADGETS.drone.zap[lv] * (T.beam ? T.dps * 0.5 : T.dmg * 1.5) * this.power(); this.zapTo.copy(c.center); this.zapT = 0.16; this.strike(c, dmg, dr.pos); this.audio.play('shoot', { vol: 0.1, rate: 1.9, gap: 0.2 }); }
       }
     }
@@ -669,7 +784,7 @@ export class Game {
       this.audio.whoosh({ dur: 1.1, f0: 200, f1: 3200, vol: 0.3 }); this.audio.thump(0.4, 70, 0.3); this.fovKick = 12; this.trauma = Math.min(1, this.trauma + 0.4); this.particles.emit(tmpB.copy(v.pos).setY(v.pos.y + 0.6), { n: 70, color: 0xf4f8ff, speed: 6, up: 9, life: 1, size: 0.24, gravity: 2 }); this.ui.toast('Courant vers ' + v.name, 'cyan', 'vent' + v.name);
     }
     // Touches des gadgets : affichées quand le gadget est acquis, grisées pendant la recharge.
-    const key = (this.canOnde ? (this.ondeCd > 0 ? 'c' : 'r') : '-') + (this.canGrap ? (this.grapCd > 0 ? 'c' : 'r') : '-'); if (key !== this.gadKey) { this.gadKey = key; this.ui.gadgets(key); }
+    const gw = this.canGrap && this.grapCd <= 0 && playing ? this.grab || this.grabTarget(true) : null, key = (this.canOnde ? (this.ondeCd > 0 ? 'c' : 'r') : '-') + (this.canGrap ? (this.grapCd > 0 ? 'c' : gw ? 'r' : 'n') : '-') + (S.gad.drone > 0 && !this.race() ? (S.droneOff ? 'o' : 'r') : '-') + (gw ? gw.name : ''); if (key !== this.gadKey) { this.gadKey = key; this.ui.gadgets(key); }
   }
 
   updateTool(dt, input, playing) {
@@ -683,14 +798,14 @@ export class Game {
         const right = tmpS.crossVectors(dir, UP).normalize(), muzzle = eye.clone().addScaledVector(right, 0.3).addScaledVector(UP, -0.24).addScaledVector(dir, 0.75), d = end.clone().sub(muzzle), len = d.length();
         this.beam.visible = true; this.beam.position.copy(muzzle).addScaledVector(d, 0.5); this.beam.quaternion.setFromUnitVectors(UP, d.normalize()); this.beam.scale.set(1 + Math.sin(this.t * 60) * 0.25, len, 1 + Math.sin(this.t * 60) * 0.25);
         vm.tick -= dt; this.trauma = Math.max(this.trauma, 0.12);
-        if (c) { if (this.canHarvest(c)) { c.hp -= T.dps * this.power() * dt; c.shake = Math.max(c.shake, 0.5); c.flash = Math.max(c.flash, 0.6); this.intensity = Math.min(1, this.intensity + dt * 0.5); if (vm.tick <= 0) { vm.tick = 0.09; c.hits++; this.combo = Math.min(this.combo + 1, 13); this.comboT = 1.2; a.play('hit', { vol: 0.3, rate: 1.2 + this.combo * 0.03, gap: 0.05 }); a.bell(a.note(this.combo, 62), { vol: 0.05, dur: 0.3 }); this.particles.emit(end, { n: 8, color: c.def.color, speed: 7, dir: dir.clone().multiplyScalar(-1), spread: 0.8, up: 2, life: 0.5, size: 0.2, gravity: 12 }); this.ui.hitmarker('hit'); const frac = 1 - Math.max(c.hp, 0) / c.def.hp, due = c.hp <= 0 ? c.def.shards : Math.floor(frac * (c.def.shards - 1)); while (c.given < due) { this.spawnShard(c, end, dir.clone().multiplyScalar(-1)); c.given++; } this.ui.target({ name: c.def.name, hp: Math.max(c.hp, 0) / c.def.hp }); }
+        if (c) { if (c.pvp) { if (vm.tick <= 0) { vm.tick = 0.3; this.pvpHit(c, false); } } else if (this.canHarvest(c)) { this.dmg(c, T.dps * this.power() * dt); c.shake = Math.max(c.shake, 0.5); c.flash = Math.max(c.flash, 0.6); this.intensity = Math.min(1, this.intensity + dt * 0.5); if (vm.tick <= 0) { vm.tick = 0.09; c.hits++; this.combo = Math.min(this.combo + 1, 13); this.comboT = 1.2; a.play('hit', { vol: 0.3, rate: 1.2 + this.combo * 0.03, gap: 0.05 }); a.bell(a.note(this.combo, 62), { vol: 0.05, dur: 0.3 }); this.particles.emit(end, { n: 8, color: c.def.color, speed: 7, dir: dir.clone().multiplyScalar(-1), spread: 0.8, up: 2, life: 0.5, size: 0.2, gravity: 12 }); this.ui.hitmarker('hit'); const due = this.due(c); while (c.given < due) { this.spawnShard(c, end, dir.clone().multiplyScalar(-1)); c.given++; } this.ui.target({ name: c.def.name, hp: Math.max(c.hp, 0) / c.def.hp }); }
             if (c.hp <= 0) this.shatter(c, end); }
           else if (vm.tick <= 0) { vm.tick = 0.3; this.hit(c, 0, false); } }
         else if (vm.tick <= 0) { vm.tick = 0.06; this.particles.emit(end, { n: 1, color: 0x7fe9ff, speed: 1, life: 0.3, size: 0.12, gravity: 0 }); }
         this.flashLight.position.copy(end); this.flashLight.color.set(0x7fe9ff); this.flashLight.intensity = 6;
       } else if (vm.beamOn) { vm.beamOn = false; a.stopBeam(); this.beam.visible = false; }
     } else {
-      if (firing && vm.swing < 0 && vm.cd <= 0) { vm.swing = 0; vm.hit = false; vm.variant = -vm.variant; a.whoosh({ dur: T.swing * 0.6, f0: 500 - this.S.tool * 60, f1: 2600 - this.S.tool * 300, vol: 0.14 + this.S.tool * 0.03, delay: T.swing * 0.15 }); }
+      if (firing && vm.swing < 0 && vm.cd <= 0) { vm.swing = 0; vm.hit = false; this.act(1); vm.variant = -vm.variant; a.whoosh({ dur: T.swing * 0.6, f0: 500 - this.S.tool * 60, f1: 2600 - this.S.tool * 300, vol: 0.14 + this.S.tool * 0.03, delay: T.swing * 0.15 }); }
       if (vm.swing >= 0) {
         if (vm.hitstop > 0) vm.hitstop -= dt; else vm.swing += dt / T.swing;
         if (!vm.hit && vm.swing >= IMPACT_T) {

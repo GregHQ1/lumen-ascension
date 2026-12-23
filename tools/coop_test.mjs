@@ -74,13 +74,35 @@ try {
   await B.evaluate(() => { const L = window.__LUMEN, g = L.game; g.answer(g.riddle.ok); L.step(1 / 60, 150); }); await B.waitForTimeout(200);
   await B.evaluate(() => { const L = window.__LUMEN; if (L.ui.modal) L.ui.closeModal(); }); await B.waitForTimeout(200); await run([A, B], 400);
   ok('bouclier de Bob, pas d\u2019Ada', (await st(B)).bouclier === 3 && (await st(A)).bouclier === 0, [(await st(A)).bouclier, (await st(B)).bouclier]);
-  // 10. Défi : deux sentinelles vaincues par Bob comptent pour le groupe.
-  await B.evaluate(() => { const g = window.__LUMEN.game; g.defi('foes'); }); await run([A, B], 700); await B.evaluate(() => { window.__LUMEN.game.defi('foes'); });
-  ok('défi tenu par l\u2019hôte', await both(A, B, (a, b) => a.defi === '2' && b.defi === '2'), [(await st(A)).defi, (await st(B)).defi]);
-  // 11. Gardien vaincu par Bob : il tombe chez Ada, le don et la prime vont au groupe, une seule fois.
-  await B.evaluate(() => { const g = window.__LUMEN.game, b = g.bosses.list.find(x => x.id === 'C'); g.bosses.die(b); window.__LUMEN.step(1 / 60, 240); });
+  // 10. Sentinelle commune : un coup de Bob (invité) baisse ses points de vie chez Ada (hôte), un coup d'Ada se voit chez Bob,
+  // elle tombe chez les deux et ne compte qu'une fois pour la mission.
+  const foe = p => p.evaluate(() => { const L = window.__LUMEN, s = L.game.sentinels.list[0]; return { pv: +s.e.hp.toFixed(2), max: s.e.def.hp, etat: s.state, debout: s.e.alive, vaincues: L.save.data.stats.foes || 0, x: +s.pos.x.toFixed(1), z: +s.pos.z.toFixed(1), anim: s.fig.name }; });
+  const f1 = await foe(A);
+  await B.evaluate(() => { const L = window.__LUMEN, g = L.game, s = g.sentinels.list[0]; window.tp(s.home.x + 5, s.home.y + 0.05, s.home.z); g.dmg(s.e, 2); });
+  await run([A, B], 2500, async () => (await foe(A)).pv <= f1.pv - 2 + 1e-6);
+  { const a = await foe(A); ok('coup de Bob compté chez Ada', Math.abs(a.pv - (f1.pv - 2)) < 0.01, { avant: f1.pv, A: a.pv }); }
+  await A.evaluate(() => { const g = window.__LUMEN.game, s = g.sentinels.list[0]; g.dmg(s.e, 1); });
+  await run([A, B], 2500, async () => (await foe(B)).pv <= f1.pv - 3 + 0.05);
+  { const a = await foe(A), b = await foe(B); ok('coup d\u2019Ada vu chez Bob, sentinelle au même endroit chez les deux', Math.abs(b.pv - (f1.pv - 3)) < 0.05 && Math.hypot(a.x - b.x, a.z - b.z) < 2.5, { A: a, B: b }); }
+  await B.evaluate(() => { const g = window.__LUMEN.game, s = g.sentinels.list[0]; g.dmg(s.e, s.e.hp + 1); });
+  await run([A, B], 4000, async () => (await foe(A)).etat === 'dead' && (await foe(B)).etat === 'dead');
+  { const a = await foe(A), b = await foe(B); ok('sentinelle tombée chez les deux, comptée une fois', a.etat === 'dead' && b.etat === 'dead' && a.vaincues === 1 && await both(A, B, (x, y) => x.defi === '1' && y.defi === '1'), { A: a, B: b, defi: [(await st(A)).defi, (await st(B)).defi] }); }
+  await B.evaluate(() => { window.tp(0, 0.05, 15); });
+  // 11. Gardien commun : Bob brise les éclats et le cœur, l'hôte tient les phases ; le Gardien tombe chez les deux, don et prime une seule fois.
+  const gar = p => p.evaluate(() => { const b = window.__LUMEN.game.bosses.list.find(x => x.id === 'C'); return b ? { etat: b.state, cycle: b.cycle, eclats: b.nodes.filter(e => e.alive).length, coeur: b.coreE.alive } : { etat: 'dead' }; });
+  await B.evaluate(() => { const L = window.__LUMEN, b = L.game.bosses.list.find(x => x.id === 'C'); window.tp(b.c.x + 6, b.c.y + 0.05, b.c.z + 6); });
+  await run([A, B], 3000, async () => (await gar(A)).etat === 'fight' && (await gar(B)).etat === 'fight');
+  const g0 = { A: await gar(A), B: await gar(B) }; ok('Gardien réveillé par Bob chez les deux', g0.A.etat === 'fight' && g0.B.etat === 'fight', g0);
+  const phases = [];
+  for (let k = 0; k < 14 && (await gar(A)).etat !== 'dead'; k++) {
+    await B.evaluate(() => { const L = window.__LUMEN, g = L.game, b = g.bosses.list.find(x => x.id === 'C'); if (!b || b.state === 'dead') return; g.hurtT = 9; if (b.state === 'open' && b.coreE.alive) g.dmg(b.coreE, b.coreE.hp + 1); else for (const e of b.nodes) if (e.alive) g.dmg(e, e.hp + 1); });
+    await run([A, B], 900); const a = await gar(A), b = await gar(B); phases.push(a.etat[0] + a.cycle + '/' + b.etat[0] + b.cycle);
+  }
+  await run([A, B], 2500, async () => (await gar(B)).etat === 'dead');
+  out('phases du Gardien (hôte/invité)', phases.join(' '));
   ok('Gardien tombé chez les deux, don commun, prime versée une fois', await both(A, B, (a, b) => a.boss === 'C' && b.boss === 'C' && a.dons === 'reson' && b.dons === 'reson' && a.flux === 635 && b.flux === 635), { A: await st(A), B: await st(B) });
-  ok('chez Ada, le Gardien n\u2019est plus debout', await A.evaluate(() => { const b = window.__LUMEN.game.bosses.list.find(x => x.id === 'C'); return !b || b.state === 'dead'; }));
+  ok('chez Ada, le Gardien n\u2019est plus debout', (await gar(A)).etat === 'dead' && (await gar(B)).etat === 'dead');
+  await B.evaluate(() => { window.__LUMEN.game.hurtT = 0; window.tp(0, 0.05, 15); });
   await shot(B, 'c2_invite');
   // 12. Phare : le Verrou est tenu pour vaincu chez l'hôte, le Flux commun suffit, Bob le rallume.
   await A.evaluate(() => { const L = window.__LUMEN, S = L.save.data; S.flux = 50000; S.boss.S = 1; L.game.bosses.load(); L.game.refreshShop(); L.multi.sync(); });

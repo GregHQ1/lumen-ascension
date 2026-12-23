@@ -39,4 +39,6 @@ npm install        # three, esbuild, gltf-transform, sharp (voir package.json)
 node build.mjs     # produit dist/index.html (autonome) et docs/ (version en ligne)
 ```
 
-Essais sans tête (Chrome + Playwright, serveur local sur le port 8123) : `node tools/t1.mjs loop|paths|gate|menus|audio|feel|views|bob|boss|foes|grap|tour`, `MOBILE=1 node tools/t1.mjs mobile` pour l'écran tactile, `node tools/multi_test.mjs` pour la course, `node tools/coop_test.mjs` pour l'histoire à plusieurs.
+Le grain des surfaces (herbe, roche, bois, métal, toile, pelage) est dessiné par le code du jeu (`src/detail.js`, bruit périodique) : aucune image tierce n'est embarquée pour cela.
+
+Essais sans tête (Chrome + Playwright, serveur local sur le port 8123) : `node tools/t1.mjs loop|paths|gate|menus|audio|feel|views|bob|boss|foes|grap|tour`, `MOBILE=1 node tools/t1.mjs mobile` pour l'écran tactile, `node tools/multi_test.mjs` pour la course, `node tools/coop_test.mjs` pour l'histoire à plusieurs, `node tools/duel_test.mjs` pour le duel.

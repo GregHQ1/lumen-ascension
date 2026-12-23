@@ -15,18 +15,19 @@ import { Save, UI } from './ui.js';
 import { setupTouch } from './touch.js';
 import { setupMulti } from './multi.js';
 import { clamp, damp, fmt, FLUX, LINES, LAWS } from './data.js';
+import { setupDetail } from './detail.js';
 
 const $ = id => document.getElementById(id);
 const TEST = /[?&]test\b/.test(location.search);
 
 // Niveaux de qualité. Les réglages de rendu s'appliquent tout de suite ; la densité du décor au prochain lancement.
 const QUALITY = {
-  low: { shadows: 0, bloom: false, msaa: 0, maxPR: 1, clouds: 60, veils: 6, farIslands: 8, debris: 30, decor: 0.6, grass: 0.3, life: true, ships: 2, motes: 80 },
-  medium: { shadows: 1024, bloom: true, msaa: 0, maxPR: 1.5, clouds: 90, veils: 10, farIslands: 12, debris: 50, decor: 0.85, grass: 0.7, life: true, ships: 3, motes: 160 },
-  high: { shadows: 2048, bloom: true, msaa: 4, maxPR: 2, clouds: 120, veils: 14, farIslands: 16, debris: 70, decor: 1, grass: 1, life: true, ships: 4, motes: 240 },
-  ultra: { shadows: 4096, bloom: true, msaa: 4, maxPR: 2, clouds: 150, veils: 18, farIslands: 20, debris: 90, decor: 1.2, grass: 1.6, life: true, ships: 5, motes: 320 },
+  low: { shadows: 0, bloom: false, msaa: 0, maxPR: 1, clouds: 60, veils: 6, farIslands: 8, debris: 30, decor: 0.6, grass: 0.3, life: true, ships: 2, motes: 80, detail: 0, vie: 0 },
+  medium: { shadows: 1024, bloom: true, msaa: 0, maxPR: 1.5, clouds: 90, veils: 10, farIslands: 12, debris: 50, decor: 0.85, grass: 0.7, life: true, ships: 3, motes: 160, detail: 1, vie: 0 },
+  high: { shadows: 2048, bloom: true, msaa: 4, maxPR: 2, clouds: 120, veils: 14, farIslands: 16, debris: 70, decor: 1, grass: 1, life: true, ships: 4, motes: 240, detail: 2, vie: 0 },
+  ultra: { shadows: 4096, bloom: true, msaa: 4, maxPR: 2, clouds: 180, veils: 20, farIslands: 30, debris: 120, decor: 1.3, grass: 1.8, life: true, ships: 6, motes: 420, detail: 2, vie: 1 },
 };
-const QNOTE = { low: 'Sans ombres ni halo lumineux. Pour les machines modestes.', medium: 'Ombres 1024, halo lumineux, sans anticrénelage.', high: 'Ombres 2048, halo lumineux, anticrénelage 4×.', ultra: 'Ombres 4096, anticrénelage 4×, décor plus dense.' };
+const QNOTE = { low: 'Sans ombres ni halo lumineux. Pour les machines modestes.', medium: 'Ombres 1024, halo lumineux, grain des surfaces, sans anticrénelage.', high: 'Ombres 2048, halo lumineux, grain et relief des surfaces, anticrénelage 4×.', ultra: 'Ombres 4096, anticrénelage 4×, décor plus dense, îles lointaines plus nombreuses, oiseaux et papillons.' };
 
 // ---------- Entrées ----------
 class Input {
@@ -36,7 +37,7 @@ class Input {
       if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) { if (e.code === 'Escape') this.onKey && this.onKey('Escape'); return; }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
       if (e.repeat) return; this.keys.add(e.code);
-      if (e.code === 'Space') this.edge('jump'); if (e.code === 'KeyE' || e.code === 'Enter') this.edge('interact'); if (e.code === 'KeyF' || e.code === 'KeyC') this.edge('dash'); if (e.code === 'KeyR') this.edge('onde'); if (e.code === 'KeyG') this.edge('grap');
+      if (e.code === 'Space') this.edge('jump'); if (e.code === 'KeyE' || e.code === 'Enter') this.edge('interact'); if (e.code === 'KeyF' || e.code === 'KeyC') this.edge('dash'); if (e.code === 'KeyR') this.edge('onde'); if (e.code === 'KeyG') this.edge('grap'); if (e.code === 'KeyT') this.edge('drone');
       this.onKey && this.onKey(e.code);
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -88,6 +89,8 @@ async function boot() {
   const hdr = renderer.capabilities.isWebGL2 !== false && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); const b = $('boot'); b.classList.remove('hidden'); b.style.opacity = 1; ui.bootError('L\u2019affichage 3D a été interrompu par le navigateur. Rechargez la page : la partie est sauvegardée.'); });
 
+  // Grain des surfaces : décidé au lancement d'après la qualité, comme la densité du décor. Rien en qualité basse.
+  setupDetail(QUALITY[opts.quality].detail, renderer.capabilities.getMaxAnisotropy());
   await loadAll(audio.ctx, p => ui.bootProgress(p * 0.9));
 
   // ---------- Scènes ----------
@@ -214,7 +217,7 @@ async function boot() {
   try { if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then(m => { const k = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].map(c => (m.get(c) || '').toUpperCase()).join(''); if (k.length === 4) layoutKeys = k; }).catch(() => { }); } catch (e) { }
 
   // Multijoueur : salon, course en ligne, avatars.
-  const multi = setupMulti({ game, world, save, ui, player, audio, scene, camera, worldSpec, specOf, ensureWorld, enter, toTitle, startAudio, writeSave: () => writeSave(), follow: (w, seed) => follow(w, seed) });
+  const multi = setupMulti({ game, world, save, ui, player, audio, scene, camera, worldSpec, specOf, ensureWorld, enter, toTitle, startAudio, state: () => state, writeSave: () => writeSave(), follow: (w, seed) => follow(w, seed) });
 
   // Écran tactile : manette, regard et boutons alimentent les mêmes entrées que le clavier et la souris.
   const touch = setupTouch(input, { pause: () => pause() });
@@ -260,7 +263,9 @@ async function boot() {
   const eye = new THREE.Vector3(), look = new THREE.Vector3();
   function update(dt) {
     input.frame(); multi.update(dt); // le réseau continue pendant la pause
-    if (state === 'pause') return;
+    // En solo, la pause arrête le monde. Pendant une manche ou une histoire à plusieurs, les autres continuent : le monde tourne
+    // derrière le menu, le joueur reste sur place et rien ne peut l'atteindre.
+    const on = state === 'play'; if (state === 'pause' && !multi.live()) return;
     t += dt;
     if (state === 'title') {
       const a = t * 0.045 + 2.5; eye.set(Math.sin(a) * 30, 9.5 + Math.sin(t * 0.11) * 1.6, 6 + Math.cos(a) * 30); look.set(0, 5.5, -2);
@@ -270,12 +275,12 @@ async function boot() {
     }
     // Regard : souris (capturée ou non) et flèches gauche/droite en secours.
     const sens = 0.0021 * opts.sens, turn = (input.key('ArrowRight') ? 1 : 0) - (input.key('ArrowLeft') ? 1 : 0);
-    if (!ui.modal) { player.yaw -= input.lookDX * sens + turn * 2.4 * dt; player.pitch = clamp(player.pitch - input.lookDY * sens * (opts.invertY ? -1 : 1), -1.5, 1.5); }
+    if (!ui.modal && on) { player.yaw -= input.lookDX * sens + turn * 2.4 * dt; player.pitch = clamp(player.pitch - input.lookDY * sens * (opts.invertY ? -1 : 1), -1.5, 1.5); }
     if (game.pitchReset) { game.pitchReset = false; player.pitch = 0; }
     if (travel > 0) { travel -= dt; if (travel <= 0.8 && !travelDone) { travelDone = true; nextWorld(); } if (travel <= 0) { travel = 0; ui.fade(false); } }
-    player.frozen = !!ui.modal || travel > 0 || multi.frozen() || game.rescue > 0 && game.rescue < 0.5;
+    player.frozen = !on || !!ui.modal || travel > 0 || multi.frozen() || game.rescue > 0 && game.rescue < 0.5;
     world.update(dt, t, player.pos); player.update(dt);
-    game.update(dt, t, input, true); particles.update(dt); rings.update(dt); motes.update(t, player.pos);
+    game.update(dt, t, input, on); particles.update(dt); rings.update(dt); motes.update(t, player.pos);
 
     // Caméra : œil du joueur, balancement de marche, amorti d'atterrissage, inclinaison, secousse, élan.
     // La marche : la vue monte entre deux pas, redescend à la pose du pied et se déporte du côté de l'appui.
@@ -294,6 +299,7 @@ async function boot() {
     if (dashShown !== player.canDash) { dashShown = player.canDash; document.body.classList.toggle('can-dash', !!player.canDash); }
 
     // Sauvegarde automatique toutes les cinq secondes.
+    if (!on) return;
     saveT += dt; if (saveT >= 5 && !game.selling) { saveT = 0; writeSave(); }
     // Si l'image reste sous 30 par seconde, le jeu le dit une fois.
     if (!perfDone && !TEST) {
@@ -315,7 +321,7 @@ async function boot() {
   let last = performance.now();
   const fps = { t: 0, n: 0, v: 0 }; // moyenne sur deux secondes de jeu, affichée dans le menu Pause
   // En pause, l'image est fixe : on ne la redessine que si la fenêtre ou un réglage a changé.
-  function frame(now) { requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = Math.min(raw, 0.1); last = now; if (state === 'play') { fps.t += raw; fps.n++; if (fps.t >= 2) { fps.v = fps.n / fps.t; fps.t = 0; fps.n = 0; } } update(dt); if (state !== 'pause' || redraw > 0) { render(); if (redraw > 0) redraw--; } }
+  function frame(now) { requestAnimationFrame(frame); const raw = (now - last) / 1000, dt = Math.min(raw, 0.1); last = now; if (state === 'play') { fps.t += raw; fps.n++; if (fps.t >= 2) { fps.v = fps.n / fps.t; fps.t = 0; fps.n = 0; } } update(dt); if (state !== 'pause' || redraw > 0 || multi.live()) { render(); if (redraw > 0) redraw--; } }
 
   toTitle(); update(0.016); render(); ui.bootDone(); multi.boot();
   window.__LUMEN = { THREE, models, spawn, SAFE, worldSpec, ensureWorld, specOf, nextWorld, multi, composer: () => composer, game, player, world, ui, save, input, audio, renderer, camera, scene, particles, touch, view, get state() { return state; }, step(dt = 1 / 60, n = 1) { for (let i = 0; i < n; i++) update(dt); }, render, play, pause, resume, toTitle, writeSave, QUALITY };

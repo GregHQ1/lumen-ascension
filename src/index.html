@@ -57,7 +57,7 @@ body.cine .bar{height:9vh}body.cine #hud .fadeable{opacity:0}
 #boss small{display:block;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#ffc2d4}
 #bossbar{height:6px;border-radius:3px;background:rgba(255,255,255,.12);margin-top:6px;overflow:hidden}#bossbar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff6f91,#ffd0dc);transition:width .25s}
 #bosst{font-size:11.5px;margin-top:5px;color:var(--txt)}
-#race{padding:10px 14px 8px;min-width:210px;max-width:270px;display:none}body.racing #race,body.coop #race{display:block}body.racing #tl{display:none}body.coop #race{min-width:150px;padding:8px 14px 6px}
+#race{padding:10px 14px 8px;min-width:210px;max-width:270px;display:none}body.racing #race,body.coop #race{display:block}body.racing #tl{display:none}body.duel #objective,body.duel #tr{display:none}body.coop #race{min-width:150px;padding:8px 14px 6px}
 #race small{display:block;font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--go);margin-bottom:5px}
 .prow{display:flex;align-items:baseline;padding:5px 0;border-top:1px solid var(--line);font-size:14px}.prow:first-of-type{border-top:0}
 .prow em{font-style:normal;width:20px;color:var(--dim);flex:none}.prow b{flex:1 1 auto;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:10px}.prow span{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}.prow i{font-style:normal;color:var(--cy);flex:none;margin-left:12px;min-width:52px;text-align:right}
@@ -140,6 +140,7 @@ body.cine .bar{height:9vh}body.cine #hud .fadeable{opacity:0}
 #st-choices{display:flex;flex-wrap:wrap;margin:0 -5px}#st-choices .btn{width:calc(50% - 10px);margin:0 5px 10px;text-align:center;font-size:20px;font-variant-numeric:tabular-nums}#st-choices .btn:hover{transform:none}
 #st-choices kbd{font-size:.6em;vertical-align:middle;opacity:.7}body.touch #st-choices kbd{display:none}
 #st-choices .btn.good{border-color:#8dffc4;background:rgba(141,255,196,.24);opacity:1}#st-choices .btn.bad{border-color:#ff8f7a;background:rgba(255,143,122,.22);opacity:1}
+#stele.tente .panel{border-color:rgba(255,217,138,.5);background:linear-gradient(rgba(16,12,8,.7),rgba(16,12,8,.9)),radial-gradient(60% 46% at 50% 0%,rgba(255,196,110,.6),rgba(255,196,110,0) 72%),repeating-linear-gradient(116deg,rgba(0,0,0,.2) 0,rgba(0,0,0,.2) 2px,rgba(0,0,0,0) 2px,rgba(0,0,0,0) 44px),repeating-linear-gradient(64deg,rgba(0,0,0,.2) 0,rgba(0,0,0,.2) 2px,rgba(0,0,0,0) 2px,rgba(0,0,0,0) 44px),radial-gradient(120% 90% at 50% 0%,#7a5430,#2a1c12 70%);background-size:cover;background-position:center}#stele.tente h2{color:#ffe1a6}/*__TENTE__*/
 #st-msg{font-size:14.5px;min-height:44px;margin:4px 0 12px}#st-msg.good{color:#8dffc4}#st-msg.bad{color:#ffd0c6}
 #term .panel{border-color:rgba(127,233,255,.4)}#term h2{font-size:14px;color:var(--cy);letter-spacing:.24em}#term p{font-size:16px;line-height:1.65;margin:0 0 18px}
 #ending .panel{text-align:center}#ending p{color:var(--dim);line-height:1.6}#ending .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}
@@ -162,7 +163,9 @@ body.touch.playing #touch{display:block}
 body.can-dash #t-dash{display:flex}
 #t-onde{right:calc(126px + var(--sr));bottom:calc(112px + var(--sb));width:58px;height:58px;display:none;font-size:9px}body.can-onde #t-onde{display:flex}
 #t-grap{right:calc(200px + var(--sr));bottom:calc(40px + var(--sb));width:58px;height:58px;display:none;font-size:9px}body.can-grap #t-grap{display:flex}
-#t-onde svg,#t-grap svg{width:22px;height:22px}.tb.cd{opacity:.35}
+#t-drone{right:calc(200px + var(--sr));bottom:calc(112px + var(--sb));width:54px;height:54px;display:none;font-size:8px}body.can-drone #t-drone{display:flex}
+#t-onde svg,#t-grap svg,#t-drone svg{width:22px;height:22px}.tb.cd{opacity:.35}#t-grap.ready{border-color:#ffd98a;box-shadow:0 0 16px rgba(255,217,138,.75);color:#ffe9b8}
+#g-grap-to{color:#ffd98a}#g-drone-st{color:#ffb4a6}
 #t-pause{right:calc(16px + var(--sr));top:calc(12px + var(--st));width:44px;height:44px;border-radius:12px}
 #t-pause svg{width:20px;height:20px}
 #t-look{position:absolute;right:calc(136px + var(--sr));top:55%;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);text-shadow:0 1px 6px rgba(0,0,0,.8);pointer-events:none;transition:opacity .6s}
@@ -212,7 +215,7 @@ body.touch .row input[type=range]{height:30px}
   <div class="fadeable" id="cross"><svg viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="22"/><circle class="fg" cx="32" cy="32" r="22" stroke-dasharray="138.2" stroke-dashoffset="0"/></svg><div class="mark"></div><div class="dot"></div></div>
   <div class="fadeable" id="tname"></div>
   <div class="card fadeable" id="prompt"></div>
-  <div class="fadeable" id="gads"><div class="card gchip hidden" id="g-onde"><kbd>R</kbd>Onde de choc</div><div class="card gchip hidden" id="g-grap"><kbd>G</kbd>Grappin</div></div>
+  <div class="fadeable" id="gads"><div class="card gchip hidden" id="g-onde"><kbd>R</kbd>Onde de choc</div><div class="card gchip hidden" id="g-grap"><kbd>G</kbd>Grappin<span id="g-grap-to"></span></div><div class="card gchip hidden" id="g-drone"><kbd>T</kbd>Drone<span id="g-drone-st"></span></div></div>
   <div class="fadeable" id="hint"></div>
   <div id="savemark">● Sauvegardé</div>
 </div>
@@ -224,6 +227,7 @@ body.touch .row input[type=range]{height:30px}
   <div class="tb" id="t-dash" data-t="dash"><svg viewBox="0 0 24 24"><path d="M5 5l7 7-7 7"/><path d="M12 5l7 7-7 7"/></svg>Ruée</div>
   <div class="tb" id="t-onde" data-t="onde"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5"/></svg>Onde</div>
   <div class="tb" id="t-grap" data-t="grap"><svg viewBox="0 0 24 24"><path d="M5 19L16 8"/><path d="M11 6h7v7"/></svg>Grappin</div>
+  <div class="tb" id="t-drone" data-t="drone"><svg viewBox="0 0 24 24"><rect x="8" y="9" width="8" height="6" rx="2"/><path d="M4 7h5M15 7h5M6.5 7v3M17.5 7v3"/></svg>Drone</div>
   <div class="tb" id="t-pause" data-t="pause"><svg viewBox="0 0 24 24"><path d="M8 5v14"/><path d="M16 5v14"/></svg></div>
 </div>
 <div id="sub"></div>
@@ -281,7 +285,7 @@ body.touch .row input[type=range]{height:30px}
 <div class="screen panelwrap" id="term"><div class="panel card"><h2></h2><p></p><button class="btn sm primary" id="b-tclose">Fermer <small style="float:none;margin-left:8px">E</small></button></div></div>
 
 <div class="screen panelwrap" id="stele"><div class="panel card">
-  <h2>Stèle des Veilleurs</h2>
+  <h2 id="st-title">Stèle des Veilleurs</h2>
   <p id="st-q"></p>
   <div id="st-choices"><button class="btn" type="button"><kbd>1</kbd><span></span></button><button class="btn" type="button"><kbd>2</kbd><span></span></button><button class="btn" type="button"><kbd>3</kbd><span></span></button><button class="btn" type="button"><kbd>4</kbd><span></span></button></div>
   <div class="msg" id="st-msg"></div>
@@ -303,13 +307,14 @@ body.touch .row input[type=range]{height:30px}
     <div class="plist" id="lb-list"></div>
     <div class="msg" id="lb-status"></div>
     <button class="btn primary" id="lb-start">Lancer la course</button>
+    <button class="btn" id="lb-duel">Lancer un duel<small>points de vie, énigmes pour en regagner, quatre minutes</small></button>
     <button class="btn" id="lb-coop">Jouer l'histoire ensemble<small>votre partie devient celle du groupe</small></button>
     <button class="btn sm" id="lb-leave">Quitter le salon</button>
   </div>
 </div></div>
 
 <div class="screen panelwrap" id="results"><div class="panel card">
-  <h2>Arrivée</h2>
+  <h2 id="rs-title">Arrivée</h2>
   <div class="plist" id="rs-list"></div>
   <p class="msg" id="rs-note"></p>
   <button class="btn primary" id="rs-back">Retour au salon</button>

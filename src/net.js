@@ -3,7 +3,8 @@
 // Les relais ne voient passer que la poignée de main, chiffrée avec une clef tirée du code du salon. Aucune donnée de jeu n'y transite.
 import { schnorr } from '@noble/secp256k1';
 
-const APP = 'lumen-ascension/1';
+// Le chiffre change quand les messages de jeu changent : deux versions différentes du jeu ne se voient pas dans un salon.
+const APP = 'lumen-ascension/2';
 // Relais publics : liste par défaut de la bibliothèque Trystero (MIT), moins nostr-pub.wellorder.net, injoignable lors de l'essai du 21/12/2026.
 // Un relais qui refuse ou ne répond pas est écarté, les autres suffisent.
 export const RELAYS = ['wss://relay.primal.net', 'wss://relay.snort.social', 'wss://relay.nostr.net', 'wss://yabu.me', 'wss://relay.ditto.pub', 'wss://relay.mostro.network', 'wss://nostr-01.yakihonne.com'];
@@ -98,18 +99,36 @@ export class Mesh {
     const pc = new RTCPeerConnection({ iceServers: ICE }), p = { id, pc, ch: null, open: false, t0: Date.now(), initiator }; this.peers.set(id, p);
     const drop = () => this.drop(id, p);
     pc.oniceconnectionstatechange = () => { const s = pc.iceConnectionState; if (s === 'failed' || s === 'closed') drop(); else if (s === 'disconnected') setTimeout(() => { if (pc.iceConnectionState === 'disconnected') drop(); }, 7000); };
-    const bind = ch => { p.ch = ch; ch.onopen = () => { p.open = true; this.cb.onPeer && this.cb.onPeer(id); this.status(); }; ch.onclose = drop; ch.onmessage = e => { if (typeof e.data !== 'string' || e.data.length > MAX_MSG) return; let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m && typeof m === 'object') this.cb.onMsg && this.cb.onMsg(id, m); }; };
-    if (initiator) bind(pc.createDataChannel('lumen')); else pc.ondatachannel = e => bind(e.channel);
+    const onmsg = e => { if (typeof e.data !== 'string' || e.data.length > MAX_MSG) return; let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m && typeof m === 'object') this.cb.onMsg && this.cb.onMsg(id, m); };
+    const bind = ch => { p.ch = ch; ch.onopen = () => { p.open = true; this.cb.onPeer && this.cb.onPeer(id); this.status(); }; ch.onclose = drop; ch.onmessage = onmsg; };
+    // Canal « vif » : ni ordre ni renvoi. Une position perdue est remplacée par la suivante au lieu de retenir toutes celles qui la suivent,
+    // ce qu'un canal fiable fait dès qu'un paquet se perd (Wi-Fi chargé). S'il ne s'ouvre pas, tout passe par le canal fiable.
+    const bindFast = ch => { p.fast = ch; ch.onmessage = onmsg; ch.onclose = () => { if (p.fast === ch) p.fast = null; }; };
+    if (initiator) { bind(pc.createDataChannel('lumen')); try { bindFast(pc.createDataChannel('lumen-vif', { ordered: false, maxRetransmits: 0 })); } catch (e) { } }
+    else pc.ondatachannel = e => { if (e.channel.label === 'lumen-vif') bindFast(e.channel); else bind(e.channel); };
     return p;
   }
   // Les candidats sont attendus puis envoyés d'un bloc : un seul message par sens sur les relais.
   gathered(pc) { return new Promise(res => { if (pc.iceGatheringState === 'complete') return res(); const done = () => { pc.removeEventListener('icegatheringstatechange', chk); res(); }, chk = () => { if (pc.iceGatheringState === 'complete') done(); }; pc.addEventListener('icegatheringstatechange', chk); setTimeout(done, 3500); }); }
   async offer(id) { const p = this.mk(id, true); try { await p.pc.setLocalDescription(await p.pc.createOffer()); await this.gathered(p.pc); await this.publish(await this.topicOf(id), { t: 'offre', sdp: p.pc.localDescription.sdp }); } catch (e) { this.note = 'Liaison : ' + (e && e.message || e); this.drop(id, p); } }
   async answer(id, sdp) { const p = this.mk(id, false); try { await p.pc.setRemoteDescription({ type: 'offer', sdp }); await p.pc.setLocalDescription(await p.pc.createAnswer()); await this.gathered(p.pc); await this.publish(await this.topicOf(id), { t: 'reponse', sdp: p.pc.localDescription.sdp }); } catch (e) { this.note = 'Liaison : ' + (e && e.message || e); this.drop(id, p); } }
-  drop(id, p) { if (this.peers.get(id) !== p) return; this.peers.delete(id); try { if (p.ch) { p.ch.onclose = null; p.ch.close(); } } catch (e) { } try { p.pc.oniceconnectionstatechange = null; p.pc.close(); } catch (e) { } if (p.open && !this.stopped) this.cb.onLeave && this.cb.onLeave(id); this.status(); }
+  drop(id, p) { if (this.peers.get(id) !== p) return; this.peers.delete(id); try { if (p.fast) { p.fast.onclose = null; p.fast.close(); } } catch (e) { } try { if (p.ch) { p.ch.onclose = null; p.ch.close(); } } catch (e) { } try { p.pc.oniceconnectionstatechange = null; p.pc.close(); } catch (e) { } if (p.open && !this.stopped) this.cb.onLeave && this.cb.onLeave(id); this.status(); }
   count() { let n = 0; for (const p of this.peers.values()) if (p.open) n++; return n; }
   status() { if (this.stopped) return; this.cb.onStatus && this.cb.onStatus({ relays: this.socks.filter(r => r.ok).length, total: this.relays.length, dead: this.socks.filter(r => r.dead).length, peers: this.count(), pending: this.peers.size - this.count(), note: this.note }); }
-  send(o, to) { const s = JSON.stringify(o); for (const p of this.peers.values()) if (p.open && (!to || p.id === to) && p.ch.readyState === 'open' && (o.t !== 'p' || p.ch.bufferedAmount < 65536)) try { p.ch.send(s); } catch (e) { } }
+  // vif : message qui se périme (position, état d'un adversaire). Il part par le canal sans renvoi ; si ce canal est encombré, il est
+  // abandonné, le suivant le remplace. Sans canal vif, il passe par le canal fiable tant que celui-ci n'a pas de retard.
+  send(o, to, vif) {
+    const s = JSON.stringify(o);
+    for (const p of this.peers.values()) {
+      if (!p.open || (to && p.id !== to)) continue;
+      try {
+        if (vif && p.fast && p.fast.readyState === 'open') { if (p.fast.bufferedAmount < 16384) p.fast.send(s); }
+        else if (p.ch.readyState === 'open' && (!vif || p.ch.bufferedAmount < 8192)) p.ch.send(s);
+      } catch (e) { }
+    }
+  }
+  // Nombre de liaisons dont le canal vif est ouvert (affichage, essais).
+  fastCount() { let n = 0; for (const p of this.peers.values()) if (p.open && p.fast && p.fast.readyState === 'open') n++; return n; }
   stop() { this.stopped = true; clearInterval(this.timer); for (const p of Array.from(this.peers.values())) { try { p.ch && p.ch.close(); } catch (e) { } try { p.pc.close(); } catch (e) { } } this.peers.clear(); for (const r of this.socks) try { r.ws.onclose = null; r.ws.close(); } catch (e) { } this.socks.length = 0; }
 }
 
@@ -128,5 +147,6 @@ export class LocalMesh {
   count() { return this.last.size; }
   status() { this.cb.onStatus && this.cb.onStatus({ relays: 1, total: 1, dead: 0, peers: this.last.size, pending: 0, note: 'Liaison locale entre onglets (essai).' }); }
   send(o, to) { if (!this.stopped) this.bc.postMessage({ f: this.id, to, k: 'm', d: o }); }
+  fastCount() { return 0; }
   stop() { if (this.stopped) return; this.stopped = true; clearInterval(this.timer); try { this.bc.postMessage({ f: this.id, k: 'bye' }); this.bc.close(); } catch (e) { } }
 }

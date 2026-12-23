@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { applyDetail, kindOf, detailImage, detailLevel } from './detail.js';
 
 const RAW = window.__LUMEN_ASSETS__ || { models: {}, audio: {}, tex: {} };
 export const models = {};   // nom -> { scene, animations, size, center }
@@ -15,27 +16,39 @@ function b64ToBuf(b64) {
 }
 
 // Tous les modèles reçoivent un matériau éclairé commun : couleurs de sommet ou couleur unie.
-function standardize(root) {
+function standardize(root, model) {
+  root.updateMatrixWorld(true); const va = new THREE.Vector3(), vb = new THREE.Vector3();
   root.traverse(o => {
     if (!o.isMesh) return;
     const m = o.material;
+    // Personnage à squelette : ses sommets sont dans les unités de l'armature. Le rapport entre sa taille une fois posé et sa taille brute donne l'échelle du grain.
+    let scale = 1;
+    if (o.isSkinnedMesh && detailLevel()) { o.geometry.computeBoundingBox(); o.computeBoundingBox(); const raw = o.geometry.boundingBox.getSize(va).length(), posed = o.boundingBox.getSize(vb).length(); if (raw > 0 && posed > 0) scale = posed / raw; o.userData.dScale = scale; }
     const s = new THREE.MeshStandardMaterial({
       color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
       vertexColors: !!o.geometry.attributes.color,
       roughness: 0.82, metalness: 0.0,
     });
     s.name = m.name; o.material = s; o.castShadow = true; o.receiveShadow = true;
+    applyDetail(s, kindOf(model, m.name || '', !!o.isSkinnedMesh), { scale });
   });
+}
+
+// Images de détail embarquées (assets/tex/detail_<nom>.*) : elles remplacent le grain dessiné par le code.
+function loadDetailImages() {
+  const D = RAW.tex.detail || {};
+  return Promise.all(Object.keys(D).map(k => new Promise(res => { const img = new Image(); img.onload = () => { detailImage(k, img); res(); }; img.onerror = () => res(); img.src = D[k]; })));
 }
 
 export async function loadAll(audioCtx, onProgress) {
   const loader = new GLTFLoader();
+  if (detailLevel()) await loadDetailImages();
   const names = Object.keys(RAW.models), anames = Object.keys(RAW.audio);
   const total = names.length + anames.length + 1; let done = 0;
   const tick = () => onProgress && onProgress(++done / total);
   for (const n of names) {
     const gltf = await loader.parseAsync(b64ToBuf(RAW.models[n]), '');
-    standardize(gltf.scene);
+    standardize(gltf.scene, n);
     const box = new THREE.Box3().setFromObject(gltf.scene);
     models[n] = { scene: gltf.scene, animations: gltf.animations, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()), min: box.min.clone() };
     tick();

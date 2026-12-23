@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { models, textures, spawn, spawnAnimated, instanced } from './assets.js';
 import { rng, clamp, lerp, LAWS, LAW_ORDER, FOE_ORDER, DEFI_ORDER } from './data.js';
 import { lightColumn } from './fx.js';
+import { applyDetail } from './detail.js';
 
 export const SUN_DIR = new THREE.Vector3(-0.58, 0.36, -0.73).normalize();
 
@@ -276,6 +277,7 @@ export function buildWorld(scene, quality) {
 
   // ---------- Archipel : tout ce qui change d'un monde à l'autre vit sous `root` ----------
   const islandMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), paveMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+  applyDetail(islandMat, 'sol', { mode: 'monde' }); applyDetail(paveMat, 'dalle', { mode: 'monde' });
   const screenMat = new THREE.MeshStandardMaterial({ color: 0x0b1020, emissive: 0x39d0ff, emissiveIntensity: 1.6, roughness: 0.4 }), postMat = new THREE.MeshStandardMaterial({ color: 0x2a2f45, roughness: 0.6, metalness: 0.4 }), headMat = new THREE.MeshStandardMaterial({ color: 0x343a55, roughness: 0.5, metalness: 0.5 });
   const postGeo = new THREE.BoxGeometry(0.34, 1.15, 0.34), headGeo = new THREE.BoxGeometry(1.0, 0.62, 0.12), scrGeo = new THREE.PlaneGeometry(0.86, 0.48), flameGeo = new THREE.ConeGeometry(0.22, 0.7, 6), flameMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
   let root = null;
@@ -286,6 +288,18 @@ export function buildWorld(scene, quality) {
   };
   // Ancres du grappin : anneaux dorés au-dessus de l'arrivée de chaque chemin. Un seul maillage instancié, montré quand le grappin est acquis.
   const grabGeo = new THREE.TorusGeometry(0.85, 0.09, 6, 22), grabMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.6, 0.6), fog: false });
+  // ---------- Qualité ultra : oiseaux au large, papillons au ras des îles ----------
+  // Une seule géométrie, deux ailes en V. Le battement inverse sa hauteur : aucun shader, un appel de dessin par espèce.
+  const wingGeo = new THREE.BufferGeometry(); wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.5, 0, 0, -0.5, -1, 0.45, -0.15, 0, 0, 0.5, 1, 0.45, -0.15, 0, 0, -0.5], 3));
+  const birdMat = new THREE.MeshBasicMaterial({ color: 0x2b2440, side: THREE.DoubleSide }), flyMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  const lm = new THREE.Matrix4(), lq = new THREE.Quaternion(), lp = new THREE.Vector3(), ls = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+  W.birds = null; W.flies = null;
+  if (quality.vie) {
+    const im = new THREE.InstancedMesh(wingGeo, birdMat, 27); im.frustumCulled = false; scene.add(im);
+    W.birds = { im, list: [], flocks: [0, 1, 2].map(i => ({ cx: [20, -60, 70][i], cy: 36 + i * 19, cz: [-30, 40, 90][i], rad: 58 + i * 26, speed: (i % 2 ? -1 : 1) * (0.085 - i * 0.015), ph: i * 2.1 })) };
+    for (let i = 0; i < 27; i++) { const k = i % 9; W.birds.list.push({ fl: (i / 9) | 0, row: Math.ceil(k / 2), side: k % 2 ? 1 : -1, ph: i * 1.7 }); }
+  }
+
   W.load = spec => {
     if (root) { scene.remove(root); root.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.isSkinnedMesh) o.skeleton.dispose(); else if (o.isMesh && o.userData.own) o.geometry.dispose(); }); }
     root = new THREE.Group(); scene.add(root); W.root = root; W.spec = spec;
@@ -346,6 +360,7 @@ export function buildWorld(scene, quality) {
     W.anchors = { beacon: new THREE.Vector3(0, 0, -3), spawn: new THREE.Vector3(0, 0, 15), camp: new THREE.Vector3(-9, 0, 13.5), terminal0: new THREE.Vector3(5.5, 0, 11.5), pads: [new THREE.Vector3(9.5, 0, 10.5), new THREE.Vector3(12.5, 0, 7.5), new THREE.Vector3(14.5, 0, 3.5)] };
     for (const [a, b] of spec.paths) { const A = byId(a), B = byId(b), ang = Math.atan2(B.z - A.z, B.x - A.x); reserve(A.x + Math.cos(ang) * (A.r - 2.5), A.z + Math.sin(ang) * (A.r - 2.5), 3.2); reserve(B.x - Math.cos(ang) * (B.r - 2.5), B.z - Math.sin(ang) * (B.r - 2.5), 3.2); }
     for (const g of W.grabs) reserve(g.land.x, g.land.z, 1.6); for (const v of W.vents) reserve(v.pos.x, v.pos.z, 2.2);
+    const usedCore = used.length; // au-delà : le décor semé, sur lequel on peut marcher
     const scatter = (isl, name, n, h, { rmin = 0.1, rmax = 0.9, clear = 0.8, col = 0, hj = 0.25, tilt = 0 } = {}) => {
       for (let i = 0, tries = 0; i < n && tries < n * 12; tries++) {
         const a = R() * 6.283, d = isl.rad(a) * (rmin + R() * (rmax - rmin)), x = isl.x + Math.cos(a) * d, z = isl.z + Math.sin(a) * d;
@@ -403,6 +418,24 @@ export function buildWorld(scene, quality) {
       W.terminals.push({ pos: p.clone(), idx, id: 't' + i }); W.cyls.push({ x: p.x, z: p.z, r: 0.5, y0: p.y, y1: p.y + 1.7 });
     });
 
+    // ---------- Emplacements libres : ce que le jeu pose ensuite (stèles de duel, sceaux, bornes, sablier) ----------
+    // Trois sur l'île de départ, un sur chaque autre île : hors des places réservées (Balise, étals, sorties de chemin), à plus d'un
+    // mètre de tout décor, loin des obstacles, des cristaux, des postes de sentinelle et du centre des arènes.
+    // Tirés à part et après tout le reste : le décor des archipels existants ne bouge pas.
+    {
+      const R2 = rng(((spec.seed >>> 0) ^ 0x51e5) >>> 0), far = (x, z, y, l, r) => l.every(o => Math.abs((o.y0 !== undefined ? o.y0 : o.y) - y) > 4 || Math.hypot(o.x - x, o.z - z) > (o.r || 0) + r); W.sites = {};
+      for (const isl of isls) {
+        const hub = isl.id === 'H', want = hub ? 3 : 1, list = W.sites[isl.id] = [], ar = W.arenas[isl.id];
+        // Trois passes, de la plus exigeante à la plus tolérante : une île très garnie garde quand même son emplacement.
+        for (let tries = 0; list.length < want && tries < 750; tries++) {
+          const lax = tries < 250 ? 0 : tries < 500 ? 1 : 2, dec = [0.7, 0.35, 0][lax], cry = [2.3, 1.9, 1.5][lax];
+          const a = R2() * 6.283, d = isl.rad(a) * (hub ? 0.45 + R2() * 0.37 : 0.18 + R2() * 0.55), x = isl.x + Math.cos(a) * d, z = isl.z + Math.sin(a) * d;
+          if (!used.every((u, i) => Math.hypot(u[0] - x, u[1] - z) > (i < usedCore ? u[2] + 1.6 : dec)) || !far(x, z, isl.y, W.cyls, 1.7) || !far(x, z, isl.y, W.crystalSpots, cry) || !far(x, z, isl.y, W.posts, 2.6) || (ar && Math.hypot(ar.x - x, ar.z - z) < 8) || list.some(v => Math.hypot(v.x - x, v.z - z) < 9)) continue;
+          reserve(x, z, 3); list.push(new THREE.Vector3(x, isl.y, z));
+        }
+      }
+    }
+
     // ---------- Faune et drones ----------
     const addFlyer = (name, clip, h, cx, cy, cz, rad, speed) => { const f = spawnAnimated(name, h, clip); root.add(f.group); W.mixers.push(f.mixer); W.flyers.push({ g: f.group, cx, cy, cz, rad, speed, ph: R() * 6.28 }); };
     if (quality.life) {
@@ -411,6 +444,13 @@ export function buildWorld(scene, quality) {
       near('D', 'fluffy_flyer', 'Flying_Idle', 1.2, 8, 12, 0.16, -1, 2); near('G', 'robot_flyer', 'Idle', 1.5, 5, 10, 0.22); near('I', 'robot_flyer', 'Idle', 1.5, 5, 8, -0.25); near('J', 'robot_flyer', 'Idle', 1.6, 6, 11, 0.2);
       const deer = spawnAnimated('deer', 2.1, 'Eating'); deer.group.position.set(-17, 0, -12); deer.group.rotation.y = 1.1; root.add(deer.group); W.mixers.push(deer.mixer);
       const fox = spawnAnimated('fox', 0.9, 'Idle_2'); const A = byId('A'); fox.group.position.set(A.x - 3, A.y, A.z + 4); fox.group.rotation.y = -0.8; root.add(fox.group); W.mixers.push(fox.mixer);
+    }
+    // Papillons : six par île, chacun autour d'un point tiré sur le dessus de l'île. Tirés en dernier, ils ne changent rien au tracé de l'archipel.
+    W.flies = null;
+    if (quality.vie) {
+      const n = Math.min(72, isls.length * 6), im = new THREE.InstancedMesh(wingGeo, flyMat, n), c = new THREE.Color(), list = []; im.frustumCulled = false;
+      for (let i = 0; i < n; i++) { const isl = isls[i % isls.length], a = R() * 6.283, d = isl.rad(a) * (0.15 + R() * 0.55); list.push({ x: isl.x + Math.cos(a) * d, y: isl.y + 0.7 + R() * 1.3, z: isl.z + Math.sin(a) * d, r: 0.8 + R() * 1.8, w: 0.5 + R() * 0.7, ph: R() * 6.283, s: 0.13 + R() * 0.08 }); im.setColorAt(i, c.setHSL(R(), 0.85, 0.5)); }
+      im.instanceColor.needsUpdate = true; root.add(im); W.flies = { im, list };
     }
   };
 
@@ -422,6 +462,16 @@ export function buildWorld(scene, quality) {
     for (const f of W.flyers) { const a = f.ph + t * f.speed; f.g.position.set(f.cx + Math.cos(a) * f.rad, f.cy + Math.sin(t * 0.7 + f.ph) * 1.2, f.cz + Math.sin(a) * f.rad); f.g.rotation.y = -a + (f.speed > 0 ? 0 : Math.PI); }
     for (const s of W.ships) { const a = s.ph + t * s.speed; s.g.position.set(Math.cos(a) * s.rad, s.y, Math.sin(a) * s.rad); s.g.rotation.y = -a + (s.speed > 0 ? 0 : Math.PI); }
     for (const v of W.vents) v.col.material.uniforms.uTime.value = t;
+    if (W.birds) {
+      const B = W.birds;
+      for (let i = 0; i < B.list.length; i++) { const b = B.list[i], F = B.flocks[b.fl], a = F.ph + t * F.speed - b.row * 0.035 * Math.sign(F.speed), r = F.rad + b.side * b.row * 2.2; lp.set(F.cx + Math.cos(a) * r, F.cy + Math.sin(t * 0.3 + b.ph) * 1.5 - b.row * 0.4, F.cz + Math.sin(a) * r); lq.setFromAxisAngle(UP, -a); ls.set(0.95, Math.sin(t * 6.5 + b.ph), 0.95); B.im.setMatrixAt(i, lm.compose(lp, lq, ls)); }
+      B.im.instanceMatrix.needsUpdate = true;
+    }
+    if (W.flies) {
+      const L = W.flies.list, im = W.flies.im;
+      for (let i = 0; i < L.length; i++) { const f = L[i], a = f.ph + t * f.w; lp.set(f.x + Math.cos(a) * f.r, f.y + Math.sin(t * 1.7 + f.ph) * 0.35, f.z + Math.sin(a * 1.3) * f.r); lq.setFromAxisAngle(UP, -a); ls.set(f.s, f.s * Math.sin(t * 16 + f.ph * 3), f.s); im.setMatrixAt(i, lm.compose(lp, lq, ls)); }
+      im.instanceMatrix.needsUpdate = true;
+    }
     W.cloudSea.rotation.y = t * 0.0035; if (W.veils) W.veils.rotation.y = -t * 0.002;
     sky.position.copy(playerPos); skyMat.uniforms.uTime.value = t;
     skyMat.uniforms.uAlt.value = clamp(playerPos.y / (W.top || 95), 0, 1);

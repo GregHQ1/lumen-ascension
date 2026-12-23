@@ -35,7 +35,7 @@ export function setupTouch(input, api) {
       const b = t.target && t.target.closest ? t.target.closest('[data-t]') : null, kind = b ? b.dataset.t : '';
       if (kind === 'pause') { api.pause(); return; }
       if (kind === 'jump') { st.jump = t.identifier; input.keys.add('Space'); input.edge('jump'); b.classList.add('on'); continue; }
-      if (kind === 'dash' || kind === 'onde' || kind === 'grap') { input.edge(kind); b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 160); continue; }
+      if (kind === 'dash' || kind === 'onde' || kind === 'grap' || kind === 'drone') { input.edge(kind); b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 160); continue; }
       if (kind === 'fire') {
         st.fire = t.identifier; input.fire = true; b.classList.add('on');
         // Le doigt posé sur « Récolter » vise aussi : on frappe et on regarde du même pouce.
