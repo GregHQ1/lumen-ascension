@@ -122,9 +122,9 @@ Sur iPhone, Safari n'offre pas le plein écran aux pages web : « Partager », p
 
 ## Grain des surfaces et qualité
 
-À partir de la qualité moyenne, une texture de détail en niveaux de gris module la couleur, la rugosité et (qualités haute et ultra) le relief des surfaces : herbe, roche, bois, métal, toile, pelage des créatures. Elle est projetée selon trois axes, sans coordonnées de texture, et dessinée par le code au lancement (`src/detail.js`). Les personnages reçoivent en plus un liseré de lumière sur leur contour. En qualité basse rien de cela n'est créé : la charge reste celle de la version précédente (230 appels de dessin et 192 000 triangles au départ).
+À partir de la qualité moyenne, une texture de détail en niveaux de gris module la couleur, la rugosité et (qualités haute et ultra) le relief des surfaces : herbe, roche, bois, métal, toile, pelage des créatures. Elle est projetée selon trois axes, sans coordonnées de texture (`src/detail.js`). L'herbe, la roche, la peau des sentinelles et des Gardiens et la toile viennent de quatre images générées avec Higgsfield, réduites en niveaux de gris (512 pixels de côté pour l'herbe et la roche, 256 pour les deux autres) et rendues raccordables au lancement. Le bois, le métal et la peau du personnage sont dessinés par le code. Les personnages reçoivent en plus un liseré de lumière sur leur contour. En qualité basse rien de cela n'est créé : la charge reste celle de la version précédente (230 appels de dessin et 192 000 triangles au départ).
 
-Une image placée dans `assets/tex/` sous le nom `detail_herbe`, `detail_roche`, `detail_peau`, `detail_toile`, `detail_bois` ou `detail_metal` (webp, jpg ou png) remplace le dessin par le code à la reconstruction ; `tente.*` habille le panneau de la tente.
+Une image placée dans `assets/tex/` sous le nom `detail_herbe`, `detail_roche`, `detail_peau`, `detail_toile`, `detail_bois` ou `detail_metal` (webp, jpg ou png) remplace le dessin par le code à la reconstruction ; si elle manque, le code dessine le grain. `tente.*` est le fond de l'écran d'énigme de la tente : on y voit l'intérieur, lanterne, cartes et caisse de cristaux. Ces images ajoutent 0,6 Mo au fichier du jeu. En qualité basse elles ne sont pas décodées, sauf celle de la tente quand on y entre.
 
 La qualité ultra ajoute des vols d'oiseaux, des papillons sur les îles, davantage d'îles lointaines, de nuages et de décor.
 
@@ -149,7 +149,7 @@ Deux essais surveillent le rendu sur les cartes Apple, où `pow()` d'une base n�
 
 Essais de la mise à jour « adversaires et coopération » : `node tools/t1.mjs foes` (sentinelles, énigme, bouclier, boosts, gadgets), `GRAINES=2:3,3:8 node tools/t1.mjs grap` (chaque ancre du grappin), `GRAINES=2:3,3:8 node tools/t1.mjs paths` (chemins des archipels, avec leur loi), `N=2,3,4 node tools/t1.mjs tour` (vues d'ensemble), `node tools/coop_test.mjs` (histoire à deux joueurs dans deux pages : ventes, achats, Gardien, Phare, Passage, départs ; mêmes options `RELAIS=` et `VIEUX=1` que `multi_test.mjs`), `MOBILE=1 Q=local node tools/t1.mjs tactile` (nouveautés au doigt, `VUE=800x399` pour la fenêtre de la Kidicom).
 
-Essais de la mise à jour « duel, grain et missions » : `node tools/duel_test.mjs` (duel à deux joueurs), `node tools/coop_test.mjs` (sentinelle et Gardien frappés par l'invité), `node tools/t1.mjs histoire` (tente, drone, grappin, six missions), `node tools/t1.mjs sites` (emplacements de mission sur 30 archipels), `node tools/t1.mjs grain` et `ultra` (captures et charge par qualité).
+Essais de la mise à jour « duel, grain et missions » : `node tools/duel_test.mjs` (duel à deux joueurs), `node tools/coop_test.mjs` (sentinelle et Gardien frappés par l'invité), `node tools/t1.mjs histoire` (tente, drone, grappin, six missions), `node tools/t1.mjs sites` (emplacements de mission sur 30 archipels), `node tools/t1.mjs grain` et `ultra` (captures et charge par qualité), `node tools/t1.mjs gros` (très gros plans du grain), `MOBILE=1 VUE=800x399 node tools/t1.mjs tente` (écran de la tente à la taille de la Kidicom).
 
 ## Crédits
 

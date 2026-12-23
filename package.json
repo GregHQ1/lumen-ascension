@@ -1,6 +1,6 @@
 {
   "name": "lumen-ascension",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "LUMEN — Ascension : jeu 3D de plateforme et de récolte, jouable dans le navigateur, avec une histoire à plusieurs et une course en ligne.",
   "type": "module",

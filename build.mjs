@@ -28,7 +28,8 @@ let html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
 if (!html.includes('/*__ASSETS__*/') || !html.includes('/*__BUNDLE__*/')) throw new Error('repères absents du gabarit');
 html = html.replace('/*__ASSETS__*/', () => data).replace('/*__BUNDLE__*/', () => js);
 if (!html.includes('/*__TENTE__*/')) throw new Error('repère TENTE absent du gabarit');
-html = html.replace('/*__TENTE__*/', () => tente ? `#stele.tente .panel{background-image:linear-gradient(rgba(16,12,8,.72),rgba(16,12,8,.9)),url(${dataUri(tente)})}` : '');
+// Avec l'image, c'est tout l'écran de l'énigme qui montre l'intérieur de la tente ; le panneau reste sombre pour la lecture.
+html = html.replace('/*__TENTE__*/', () => tente ? `#stele.tente{background:linear-gradient(rgba(10,8,6,.25),rgba(10,8,6,.5)),url(${dataUri(tente)}) center/cover no-repeat;backdrop-filter:none;-webkit-backdrop-filter:none}#stele.tente .panel{background:rgba(22,15,9,.9)}` : '');
 if (!html.includes('<!--HEAD-->')) throw new Error('repère HEAD absent du gabarit');
 // Version hébergée : le manifeste et les icônes permettent d'installer le jeu sur l'écran d'accueil d'un téléphone.
 const pagesHead = '<link rel="manifest" href="manifest.webmanifest">\n<link rel="icon" type="image/png" href="icon-192.png">\n<link rel="apple-touch-icon" href="icon-180.png">';

@@ -2,7 +2,8 @@
 // Les modèles du jeu n'ont qu'une couleur par facette. Une texture de détail en niveaux de gris, projetée selon trois axes
 // (aucune coordonnée de texture n'est nécessaire), module cette couleur, la rugosité et, à partir de la qualité haute, la normale.
 // Qualité basse (Kidicom) : rien n'est créé, les matériaux restent ceux d'avant.
-// Les textures sont dessinées ici par du bruit périodique. Une image embarquée (assets/tex/detail_<nom>.*) les remplace si elle existe.
+// Herbe, roche, peau et toile viennent d'images embarquées (assets/tex/detail_<nom>.*). Les autres, et celles-là si leur image manque,
+// sont dessinées ici par du bruit périodique.
 import * as THREE from 'three';
 
 let level = 0, aniso = 1;            // 0 : aucun détail ; 1 : couleur et rugosité ; 2 : relief en plus
@@ -10,15 +11,16 @@ const cache = {}, images = {};
 
 // surface -> texture du dessus (a) et des côtés (b), répétitions par mètre (sa, sb), contraste de couleur (k), relief, liseré clair des personnages (rim)
 const KINDS = {
-  sol: { a: 'herbe', b: 'roche', sa: 0.42, sb: 0.2, k: 0.2, bump: 0.7 },
+  sol: { a: 'herbe', b: 'roche', sa: 0.55, sb: 0.2, k: 0.24, bump: 0.8 },
   dalle: { a: 'roche', sa: 0.42, k: 0.16, bump: 0.6 },
   herbe: { a: 'herbe', sa: 1.1, k: 0.18, bump: 0.45 },
   roche: { a: 'roche', sa: 0.4, k: 0.28, bump: 0.9 },
   bois: { a: 'bois', sa: 0.8, k: 0.26, bump: 0.7 },
   metal: { a: 'metal', sa: 1.6, k: 0.13, bump: 0.35 },
-  peau: { a: 'peau', sa: 1.1, k: 0.22, bump: 0.6, rim: 0.34 },
-  toile: { a: 'toile', sa: 5.5, k: 0.2, bump: 0.5, rim: 0.3 },
-  chair: { a: 'peau', sa: 2.4, k: 0.05, bump: 0, rim: 0.3 },
+  peau: { a: 'peau', sa: 0.7, k: 0.36, bump: 1.0, rim: 0.34 },
+  poil: { a: 'poil', sa: 1.1, k: 0.22, bump: 0.6, rim: 0.3 },
+  toile: { a: 'toile', sa: 2.4, k: 0.22, bump: 0.6, rim: 0.3 },
+  chair: { a: 'poil', sa: 2.4, k: 0.05, bump: 0, rim: 0.3 },
 };
 const RIM = 0x9db4ff; // couleur du ciel : le bord des personnages prend sa lumière
 
@@ -45,6 +47,7 @@ const GEN = {
   herbe: { n: 256, f: (u, v) => 0.4 * fbm(u, v, 6, 3, 11) + 0.35 * vn(u, v, 110, 110, 12) + 0.25 * vn(u, v, 52, 52, 13) },
   roche: { n: 256, f: (u, v) => 0.5 * (1 - Math.abs(2 * fbm(u, v, 4, 5, 22) - 1)) + 0.25 * vn(u, v, 3, 20, 23) + 0.25 * crack(u, v, 7, 21) },
   peau: { n: 128, f: (u, v) => 0.5 * vn(u, v, 64, 9, 31) + 0.2 * vn(u, v, 40, 5, 32) + 0.3 * fbm(u, v, 5, 3, 33) },
+  poil: { n: 128, f: (u, v) => 0.5 * vn(u, v, 64, 9, 31) + 0.2 * vn(u, v, 40, 5, 32) + 0.3 * fbm(u, v, 5, 3, 33) },
   toile: { n: 128, f: (u, v) => { const a = Math.sin(u * Math.PI * 24), b = Math.sin(v * Math.PI * 24); return 0.6 * Math.max(a * a * (0.6 + 0.4 * vn(u, v, 6, 48, 41)), b * b * (0.6 + 0.4 * vn(u, v, 48, 6, 42))) + 0.4 * fbm(u, v, 4, 3, 43); } },
   bois: { n: 128, f: (u, v) => 0.6 * vn(u + 0.05 * fbm(u, v, 3, 2, 51), v, 40, 3, 52) + 0.25 * vn(u, v, 64, 5, 53) + 0.15 * fbm(u, v, 4, 3, 54) },
   metal: { n: 128, f: (u, v) => 0.5 * vn(u, v, 4, 64, 61) + 0.3 * vn(u, v, 64, 6, 62) + 0.2 * fbm(u, v, 6, 3, 63) },
@@ -60,17 +63,18 @@ function pack(h, n) {
   for (let i = 0; i < n * n; i++) { px[i * 4] = q(h[i] - mean + 0.5); px[i * 4 + 1] = q(0.5 + gx[i] * gain); px[i * 4 + 2] = q(0.5 + gy[i] * gain); px[i * 4 + 3] = 255; }
   const t = new THREE.DataTexture(px, n, n, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t;
 }
-// Une photographie ne se raccorde pas à elle-même : chaque bord est fondu avec le bord opposé sur un huitième de la largeur.
+// Une image ne se raccorde pas forcément à elle-même : chaque bord est fondu avec le bord opposé sur un huitième de la largeur.
+// Le mélange de deux grains sans rapport aplatit le contraste ; il est rétabli en divisant par la norme des deux poids.
 function seamless(h, n) {
-  const m = n >> 3, out = new Float32Array(h);
-  for (let y = 0; y < n; y++) for (let x = 0; x < m; x++) { const w = 0.5 * (1 - x / m), a = y * n + x, b = y * n + n - 1 - x, va = out[a], vb = out[b]; out[a] = va + (vb - va) * w; out[b] = vb + (va - vb) * w; }
-  for (let x = 0; x < n; x++) for (let y = 0; y < m; y++) { const w = 0.5 * (1 - y / m), a = y * n + x, b = (n - 1 - y) * n + x, va = out[a], vb = out[b]; out[a] = va + (vb - va) * w; out[b] = vb + (va - vb) * w; }
+  const m = n >> 3, out = new Float32Array(h); let mean = 0; for (let i = 0; i < out.length; i++) mean += out[i]; mean /= out.length;
+  const mix = (a, b, w) => { const va = out[a] - mean, vb = out[b] - mean, k = 1 / Math.sqrt((1 - w) * (1 - w) + w * w); out[a] = mean + ((1 - w) * va + w * vb) * k; out[b] = mean + ((1 - w) * vb + w * va) * k; };
+  for (let y = 0; y < n; y++) for (let x = 0; x < m; x++) mix(y * n + x, y * n + n - 1 - x, 0.5 * (1 - x / m));
+  for (let x = 0; x < n; x++) for (let y = 0; y < m; y++) mix(y * n + x, (n - 1 - y) * n + x, 0.5 * (1 - y / m));
   return out;
 }
 function tex(name) {
   if (cache[name]) return cache[name];
-  const G = GEN[name], n = G.n; let h = null;
-  const img = images[name];
+  const G = GEN[name], img = images[name], n = img ? Math.max(64, Math.min(512, img.naturalWidth || G.n)) : G.n; let h = null;
   if (img) try {
     const c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d'); x.drawImage(img, 0, 0, n, n); const d = x.getImageData(0, 0, n, n).data;
     h = new Float32Array(n * n); for (let i = 0; i < n * n; i++) h[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255; h = seamless(h, n);
@@ -150,7 +154,7 @@ export function dclone(mat) { const c = mat.clone(), d = mat.userData && mat.use
 // Surface d'un sous-maillage de modèle, d'après le nom du modèle et celui de son matériau d'origine.
 export function kindOf(model, mat, skinned) {
   if (/^(crystal|gem_|k_coin|k_cloud|k_flag|blaster|robot_flyer|jelly_flyer)/.test(model)) return null;
-  if (skinned) return model === 'hooded_adventurer' ? (/Skin/.test(mat) ? 'chair' : /Metal|Gold/.test(mat) ? 'metal' : 'toile') : /Eye|Hooves/.test(mat) ? null : 'peau';
+  if (skinned) return model === 'hooded_adventurer' ? (/Skin/.test(mat) ? 'chair' : /Metal|Gold/.test(mat) ? 'metal' : 'toile') : /Eye|Hooves/.test(mat) ? null : 'poil';
   if (/^k_platform/.test(model)) return 'sol';
   if (/^(k_grass|bush|flower|mushroom)/.test(model) || /leaf|grass/i.test(mat)) return 'herbe';
   if (model === 'tent') return /colorRed/.test(mat) ? 'toile' : 'bois';

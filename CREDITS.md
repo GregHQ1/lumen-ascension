@@ -39,6 +39,6 @@ npm install        # three, esbuild, gltf-transform, sharp (voir package.json)
 node build.mjs     # produit dist/index.html (autonome) et docs/ (version en ligne)
 ```
 
-Le grain des surfaces (herbe, roche, bois, métal, toile, pelage) est dessiné par le code du jeu (`src/detail.js`, bruit périodique) : aucune image tierce n'est embarquée pour cela.
+Cinq images ont été générées avec Higgsfield le 23 décembre 2026 pour ce jeu, à partir de descriptions écrites pour l'occasion : herbe, roche, peau écailleuse, toile (`assets/tex/detail_*.jpg`, réduites en niveaux de gris) et intérieur de tente (`assets/tex/tente.jpg`). Ce ne sont pas des assets CC0 : leur usage relève des conditions de Higgsfield, dont le centre d'aide indique (page consultée le 23 décembre 2026) que l'utilisateur est propriétaire de ce qu'il génère et que l'usage commercial n'est pas restreint, quelle que soit l'offre : https://higgsfield.ai/creator-hub/help-center/account-and-privacy/who-owns-my-generations-and-can-i-use-them-commercially Le grain du bois, du métal et de la peau du personnage est dessiné par le code du jeu (`src/detail.js`, bruit périodique).
 
 Essais sans tête (Chrome + Playwright, serveur local sur le port 8123) : `node tools/t1.mjs loop|paths|gate|menus|audio|feel|views|bob|boss|foes|grap|tour`, `MOBILE=1 node tools/t1.mjs mobile` pour l'écran tactile, `node tools/multi_test.mjs` pour la course, `node tools/coop_test.mjs` pour l'histoire à plusieurs, `node tools/duel_test.mjs` pour le duel.
